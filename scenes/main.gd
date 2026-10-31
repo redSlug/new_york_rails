@@ -4,6 +4,7 @@ const HUMAN := 0
 const BOT_NAMES := ["Ada", "Bo", "Cy", "Di", "Eli", "Flo", "Gus", "Hal"]  # pool; the first ones with a free initial play
 const MAX_BOTS := 4
 const NAME_LENGTH := 12
+const SIDE_W := 116.0  # width of the right-hand button column on phones
 const DARK_TEXT := ["yellow", "white"]
 
 var g: GameState
@@ -23,12 +24,25 @@ var game_started_msec := 0  # when the current game began, for the leaderboard t
 var setup_color := 0  # index into MapView.PLAYER_COLORS
 var setup_style := 0  # index into ClaimArt.STYLES
 var setup_name := ""  # the human's name; empty plays as "You"
+var compact := false  # phone-sized window: the map fills the screen, controls float at the edges
+var tray_open := false  # the face-up cards panel (compact only)
+var side: VBoxContainer
+var draw_button: Button
+var tickets_button: Button
+var zoom_grid: GridContainer
+var tray: PanelContainer
+var restart_button: Button
+var quit_button: Button
+var rotate_hint: Control
+var last_dp := Vector2.ZERO
 var game_id := 0  # bumped on restart so a stale bot loop exits
 
 
 func _ready() -> void:
 	ThemeDB.fallback_font = load("res://assets/DejaVuSans.ttf")  # the built-in font lacks arrows and stars, and a web build has no system fonts to borrow
 	_build_ui()
+	get_window().size_changed.connect(_apply_layout)
+	_apply_layout()
 	_show_setup()
 
 
@@ -61,12 +75,13 @@ func _build_ui() -> void:
 	score_box.add_theme_constant_override("separation", 10)
 	top_row.add_child(score_box)
 	var restart := Button.new()
+	restart_button = restart
 	restart.text = "↻"
 	restart.tooltip_text = "New game"
 	restart.custom_minimum_size = Vector2(44, 44)
 	restart.pressed.connect(_show_setup)
 	top_row.add_child(restart)
-	var quit_button := Button.new()
+	quit_button = Button.new()
 	quit_button.text = "✕"
 	quit_button.tooltip_text = "Quit"
 	quit_button.custom_minimum_size = Vector2(44, 44)
@@ -91,6 +106,59 @@ func _build_ui() -> void:
 	ticket_row.add_theme_constant_override("v_separation", 6)
 	bar.add_child(ticket_row)
 
+	# Phones: a column of big buttons down the right edge, and a tray for the face-up cards
+	side = VBoxContainer.new()
+	side.add_theme_constant_override("separation", 8)
+	side.visible = false
+	add_child(side)
+	side.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	side.offset_left = -(SIDE_W + 8)
+	side.offset_right = -8
+	side.offset_top = 8
+	var menu := Button.new()
+	menu.text = "☰  Menu"
+	menu.custom_minimum_size = Vector2(0, 38)
+	menu.pressed.connect(_show_menu)
+	side.add_child(menu)
+	draw_button = Button.new()
+	draw_button.text = "Draw\ncards"
+	draw_button.custom_minimum_size = Vector2(0, 54)
+	draw_button.pressed.connect(func() -> void:
+		tray_open = not tray_open
+		_rebuild_tray())
+	_tint_button(draw_button, Color("2f7de1"))
+	side.add_child(draw_button)
+	tickets_button = Button.new()
+	tickets_button.text = "Draw\ntickets"
+	tickets_button.custom_minimum_size = Vector2(0, 54)
+	tickets_button.pressed.connect(_on_tickets)
+	_tint_button(tickets_button, Color("8e24aa"))
+	side.add_child(tickets_button)
+	zoom_grid = GridContainer.new()
+	zoom_grid.columns = 2
+	side.add_child(zoom_grid)
+
+	tray = PanelContainer.new()
+	tray.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.97)))
+	tray.visible = false
+	add_child(tray)
+	tray.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	tray.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	tray.offset_left = 8
+	tray.offset_right = -(SIDE_W + 16)
+
+	rotate_hint = ColorRect.new()
+	rotate_hint.color = Color("1b2430")
+	rotate_hint.visible = false
+	add_child(rotate_hint)
+	rotate_hint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var hint := Label.new()
+	hint.text = "Turn your phone sideways to play"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	rotate_hint.add_child(hint)
+	hint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 	# Brief message for rejected moves, fades on its own
 	toast = PanelContainer.new()
 	toast.add_theme_stylebox_override("panel", _panel_style(Color("b71c1c", 0.94)))
@@ -109,6 +177,77 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_F11:
 		var w := get_window()
 		w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+
+
+# The window size in CSS-style pixels, so a phone reports its ~800x360 and not its raw pixel count.
+func _dp() -> Vector2:
+	var px := Vector2(get_window().size)
+	if OS.has_feature("web"):
+		var w: float = float(JavaScriptBridge.eval("window.innerWidth"))
+		var h: float = float(JavaScriptBridge.eval("window.innerHeight"))
+		if w > 0.0 and h > 0.0:
+			return Vector2(w, h)
+	elif OS.has_feature("mobile"):
+		return px / DisplayServer.screen_get_scale()
+	return px
+
+
+func _apply_layout() -> void:
+	var dp := _dp()
+	if dp == last_dp:
+		return
+	last_dp = dp
+	var was := compact
+	compact = dp.x < 1000.0
+	# Phones lay the UI out in their real size; desktops keep the 1440x900 design and scale it.
+	var want := Vector2i(dp) if compact else Vector2i(1440, 900)
+	if get_window().content_scale_size != want:
+		get_window().content_scale_size = want
+	restart_button.visible = not compact
+	quit_button.visible = not compact
+	side.visible = compact
+	rotate_hint.visible = compact and dp.y > dp.x
+	var top_row: HBoxContainer = top_frame.get_child(0)
+	top_row.alignment = BoxContainer.ALIGNMENT_BEGIN if compact else BoxContainer.ALIGNMENT_CENTER
+	top_frame.offset_right = -(SIDE_W + 16) if compact else -8
+	top_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if compact else _panel_style(Color(0.1, 0.14, 0.19, 0.95)))
+	bar_frame.offset_right = -(SIDE_W + 16) if compact else -8
+	map_view.offset_right = -(SIDE_W + 16) if compact else 0
+	if was != compact:  # move the zoom buttons between the map's corner and the side column
+		var from: Node = map_view.controls if compact else zoom_grid
+		var to: Node = zoom_grid if compact else map_view.controls
+		for b in from.get_children():
+			from.remove_child(b)
+			to.add_child(b)
+		bar_height = 0.0
+	if g != null:
+		_refresh()
+
+
+func _tint_button(b: Button, col: Color) -> void:
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var sb := _box(col if state != "disabled" else col.darkened(0.55))
+		if state == "hover":
+			sb = _box(col.lightened(0.15))
+		b.add_theme_stylebox_override(state, sb)
+
+
+func _show_menu() -> void:
+	if overlay != null:
+		return
+	var box := _open_overlay()
+	var title := Label.new()
+	title.text = "Menu"
+	title.add_theme_font_size_override("font_size", 22)
+	box.add_child(title)
+	for spec in [["Keep playing", _close_overlay], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Quit", _confirm_quit]]:
+		var b := Button.new()
+		b.text = spec[0]
+		b.custom_minimum_size = Vector2(0, 44)
+		b.pressed.connect(func() -> void:
+			_close_overlay()
+			spec[1].call())
+		box.add_child(b)
 
 
 func _panel_style(color: Color) -> StyleBoxFlat:
@@ -176,7 +315,7 @@ func _show_setup() -> void:
 	game_id += 1  # stops any bot loop still running
 	busy = false
 	var box := _open_overlay()
-	box.custom_minimum_size = Vector2(640, 0)
+	box.custom_minimum_size = Vector2(minf(640.0, last_dp.x - 70.0) if compact else 640.0, 0)
 	var title := Label.new()
 	title.text = "New York Rails"
 	title.add_theme_font_size_override("font_size", 24)
@@ -185,16 +324,29 @@ func _show_setup() -> void:
 	if not best.is_empty():
 		box.add_child(_section("Best score: %d  (against %d bot%s)" % [best.score, best.bots, "" if best.bots == 1 else "s"]))
 
-	box.add_child(_section("Your name"))
+	# Phones are short and wide: two columns, so the whole start screen fits without scrolling
+	var left: VBoxContainer = box
+	var right: VBoxContainer = box
+	if compact:
+		var cols := HBoxContainer.new()
+		cols.add_theme_constant_override("separation", 24)
+		box.add_child(cols)
+		left = VBoxContainer.new()
+		left.add_theme_constant_override("separation", 6)
+		cols.add_child(left)
+		right = VBoxContainer.new()
+		right.add_theme_constant_override("separation", 6)
+		cols.add_child(right)
+	left.add_child(_section("Your name"))
 	var name_edit := LineEdit.new()
 	name_edit.placeholder_text = "You"
 	name_edit.max_length = NAME_LENGTH
 	name_edit.text = setup_name if setup_name != "" else HighScore.saved_name()
 	name_edit.text_changed.connect(func(t: String) -> void: setup_name = t.strip_edges())
 	setup_name = name_edit.text.strip_edges()
-	box.add_child(name_edit)
+	left.add_child(name_edit)
 
-	box.add_child(_section("Your color"))
+	left.add_child(_section("Your color"))
 	var color_row := HBoxContainer.new()
 	color_row.add_theme_constant_override("separation", 10)
 	var swatches: Array[Button] = []
@@ -202,7 +354,7 @@ func _show_setup() -> void:
 	for c in MapView.PLAYER_COLORS.size():
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(64, 48)
+		b.custom_minimum_size = Vector2(60, 40) if compact else Vector2(64, 48)
 		for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 			var sb := _box(MapView.PLAYER_COLORS[c])
 			if state.contains("pressed"):
@@ -218,16 +370,16 @@ func _show_setup() -> void:
 		swatches.append(b)
 		color_row.add_child(b)
 	swatches[setup_color].button_pressed = true
-	box.add_child(color_row)
+	left.add_child(color_row)
 
-	box.add_child(_section("Train style"))
+	left.add_child(_section("Train style"))
 	var style_row := HBoxContainer.new()
 	style_row.add_theme_constant_override("separation", 8)
 	var style_buttons: Array[Button] = []
 	for st in ClaimArt.STYLES.size():
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(112, 92)
+		b.custom_minimum_size = Vector2(84, 64) if compact else Vector2(112, 92)
 		b.tooltip_text = ClaimArt.STYLES[st]
 		var preview := StylePreview.new()
 		preview.style = st
@@ -243,27 +395,35 @@ func _show_setup() -> void:
 		style_buttons.append(b)
 		style_row.add_child(b)
 	style_buttons[setup_style].button_pressed = true
-	box.add_child(style_row)
+	left.add_child(style_row)
 
-	box.add_child(_section("How many computer opponents?"))
-	var row := HBoxContainer.new()
+	right.add_child(_section("Play against how many bots?" if compact else "How many computer opponents?"))
+	var row: Container
+	if compact:
+		var grid := GridContainer.new()
+		grid.columns = 2
+		row = grid
+	else:
+		row = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("h_separation", 10)
+	row.add_theme_constant_override("v_separation", 10)
 	for n in range(1, MAX_BOTS + 1):
 		var b := Button.new()
 		b.text = "%d" % n
-		b.custom_minimum_size = Vector2(90, 70)
+		b.custom_minimum_size = Vector2(72, 56) if compact else Vector2(90, 70)
 		b.add_theme_font_size_override("font_size", 28)
 		b.pressed.connect(_start_game.bind(n))
 		row.add_child(b)
-	box.add_child(row)
+	right.add_child(row)
 	var board_button := Button.new()
 	board_button.text = "Leaderboard"
 	board_button.pressed.connect(_show_leaderboard)
-	box.add_child(board_button)
-	var quit_button := Button.new()
-	quit_button.text = "Quit"
-	quit_button.pressed.connect(get_tree().quit)
-	box.add_child(quit_button)
+	right.add_child(board_button)
+	var exit_button := Button.new()
+	exit_button.text = "Quit"
+	exit_button.pressed.connect(get_tree().quit)
+	right.add_child(exit_button)
 
 
 # Mid-game, a stray click shouldn't throw the game away, so ask first.
@@ -497,17 +657,18 @@ func _refresh() -> void:
 		c.queue_free()
 	for i in g.players.size():
 		var chip := PlayerChip.new()
+		chip.set_compact(compact)
 		chip.color = map_view.player_colors[i]
 		chip.initial = g.players[i].name.left(1)
 		chip.player_name = g.players[i].name
-		chip.max_trains = GameState.START_TRAINS
+		chip.max_trains = GameState.TRAINS_BY_PLAYERS[g.players.size()]
 		chip.trains = g.players[i].trains
 		chip.cards = g.hand_size(i)
 		chip.tickets = g.players[i].tickets.size()
 		chip.score = g.players[i].score
 		chip.active = i == g.current and g.phase != "over"
 		score_box.add_child(chip)
-	map_view.offset_top = top_frame.get_combined_minimum_size().y + 14.0
+	map_view.offset_top = top_frame.get_combined_minimum_size().y + (8.0 if compact else 14.0)
 
 	for c in ticket_row.get_children():
 		ticket_row.remove_child(c)
@@ -535,7 +696,9 @@ func _refresh() -> void:
 	map_view.turn_color = Color.TRANSPARENT if g.phase == "over" else map_view.player_colors[g.current]
 	var fsb := _panel_style(Color(0.1, 0.14, 0.19, 0.92))
 	fsb.border_color = map_view.player_colors[HUMAN] if mine else Color(1, 1, 1, 0.08)
-	fsb.set_border_width_all(4 if mine else 1)
+	fsb.set_border_width_all((2 if compact else 4) if mine else 1)
+	if compact:
+		fsb.set_content_margin_all(4)
 	bar_frame.add_theme_stylebox_override("panel", fsb)
 
 	map_view.queue_redraw()
@@ -550,6 +713,13 @@ func _rebuild_bar() -> void:
 		c.queue_free()
 	var live := g.phase == "play" and g.current == HUMAN and g.pending_tickets.is_empty()
 
+	bar.add_theme_constant_override("separation", 12 if compact else 40)
+	ticket_row.custom_minimum_size = Vector2(0 if compact else 250, 0)
+	ticket_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_FILL
+	draw_button.disabled = not live
+	tickets_button.disabled = not live or g.draws_this_turn > 0 or g.ticket_deck.is_empty()
+	if not live:
+		tray_open = false
 	var market := VBoxContainer.new()
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
@@ -582,7 +752,10 @@ func _rebuild_bar() -> void:
 	pips.modulate.a = 1.0 if live else 0.0
 	row.add_child(pips)
 	market.add_child(row)
-	bar.add_child(market)
+	if not compact:
+		bar.add_child(market)
+	else:
+		market.free()
 
 	var hand := VBoxContainer.new()
 	var hrow := HBoxContainer.new()
@@ -590,12 +763,12 @@ func _rebuild_bar() -> void:
 	for card in MapData.COLORS + [GameState.WILD]:
 		var n: int = g.players[HUMAN].hand.get(card, 0)
 		var pc := PanelContainer.new()
-		pc.custom_minimum_size = Vector2(60, 84)
+		pc.custom_minimum_size = Vector2(34, 44) if compact else Vector2(60, 84)
 		pc.add_theme_stylebox_override("panel", _rainbow() if card == GameState.WILD else _box(MapView.CARD_COLORS[card]))
 		pc.modulate.a = 1.0 if n > 0 else 0.35
 		var l := Label.new()
 		l.text = "★\n%d" % n if card == GameState.WILD else "%d" % n
-		l.add_theme_font_size_override("font_size", 22)
+		l.add_theme_font_size_override("font_size", 13 if compact else 22)
 		if card == GameState.WILD:
 			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 			l.add_theme_constant_override("outline_size", 5)
@@ -606,11 +779,56 @@ func _rebuild_bar() -> void:
 		hrow.add_child(pc)
 	hand.add_child(hrow)
 	bar.add_child(hand)
+	if compact:
+		bar.move_child(ticket_row, -1)  # cards on the left, ticket badges beside them
 
 	# The map ends where the bottom strip begins, so the strip never covers it.
 	# It only ever grows, so the map doesn't jump when the bar's height wobbles.
 	bar_height = maxf(bar_height, bar_frame.get_combined_minimum_size().y)
 	map_view.offset_bottom = -(bar_height + 12.0)
+	_rebuild_tray(live)
+
+
+# The face-up cards and the deck, in a tray above the bottom strip. Stays open between your two draws.
+func _rebuild_tray(live_now := true) -> void:
+	for c in tray.get_children():
+		tray.remove_child(c)
+		c.queue_free()
+	var live := live_now and g != null and g.phase == "play" and g.current == HUMAN and g.pending_tickets.is_empty()
+	tray.visible = compact and tray_open and live
+	if not tray.visible:
+		return
+	tray.offset_bottom = -(bar_height + 16.0)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	tray.add_child(row)
+	for i in g.face_up.size():
+		var card: String = g.face_up[i]
+		var b := _card_button(card if card != "" else "gray", "★" if card == GameState.WILD else "")
+		b.custom_minimum_size = Vector2(54, 68)
+		b.disabled = card == ""
+		b.pressed.connect(_on_face_up.bind(i))
+		row.add_child(b)
+	var deck := _card_button("gray", "DECK\n%d" % (g.train_deck.size() + g.discard.size()))
+	deck.custom_minimum_size = Vector2(70, 68)
+	deck.add_theme_font_size_override("font_size", 13)
+	deck.pressed.connect(_on_deck)
+	row.add_child(deck)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	var hint := Label.new()
+	hint.text = "draw 2\n(a ★ counts\nas both)"
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.modulate = Color(1, 1, 1, 0.7)
+	row.add_child(hint)
+	var close := Button.new()
+	close.text = "✕"
+	close.custom_minimum_size = Vector2(44, 44)
+	close.pressed.connect(func() -> void:
+		tray_open = false
+		_rebuild_tray())
+	row.add_child(close)
 
 
 # ---- Overlays ----
@@ -628,13 +846,19 @@ func _open_overlay() -> VBoxContainer:
 	overlay.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
-	center.add_child(panel)
+	if compact:  # a short screen: let the dialog scroll instead of running off the edges
+		var scroll := ScrollContainer.new()
+		scroll.custom_minimum_size = Vector2(minf(last_dp.x - 16.0, 760.0), last_dp.y - 16.0)
+		center.add_child(scroll)
+		scroll.add_child(panel)
+	else:
+		center.add_child(panel)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 18)
 	panel.add_child(margin)
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(440, 0)
+	box.custom_minimum_size = Vector2(minf(440.0, last_dp.x - 70.0) if compact else 440.0, 0)
 	box.add_theme_constant_override("separation", 10)
 	margin.add_child(box)
 	return box
@@ -663,7 +887,7 @@ func _show_ticket_dialog() -> void:
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	panel.offset_left = 8
-	panel.offset_right = -8
+	panel.offset_right = -(SIDE_W + 16) if compact else -8
 	panel.offset_bottom = -6
 	panel.custom_minimum_size.y = bar_frame.size.y
 	panel.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.98)))
@@ -675,12 +899,12 @@ func _show_ticket_dialog() -> void:
 	row.add_theme_constant_override("separation", 12)
 	margin.add_child(row)
 	var title := Label.new()
-	title.text = "Choose tickets\nkeep at least %d\nchecked ones show on the map" % g.min_keep
+	title.text = ("Keep at\nleast %d" if compact else "Choose tickets\nkeep at least %d\nchecked ones show on the map") % g.min_keep
 	row.add_child(title)
 
 	var confirm := Button.new()
 	confirm.text = "Keep\nselected"
-	confirm.custom_minimum_size = Vector2(120, 0)
+	confirm.custom_minimum_size = Vector2(84 if compact else 120, 0)
 	var boxes: Array = []
 	var frames: Array = []
 	var update := func() -> void:
@@ -705,6 +929,10 @@ func _show_ticket_dialog() -> void:
 		frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var cb := CheckBox.new()
 		cb.text = "%s → %s\n%d pts" % [tk.a, tk.b, tk.points]
+		if compact:
+			cb.add_theme_font_size_override("font_size", 12)
+			cb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			cb.custom_minimum_size = Vector2(120, 0)
 		cb.button_pressed = true
 		cb.toggled.connect(func(_on: bool) -> void: update.call())
 		frame.add_child(cb)
@@ -768,15 +996,15 @@ func _show_game_over() -> void:
 	board_button.text = "Leaderboard"
 	board_button.pressed.connect(_show_leaderboard)
 	box.add_child(board_button)
-	var quit_button := Button.new()
-	quit_button.text = "Quit"
-	quit_button.pressed.connect(get_tree().quit)
-	box.add_child(quit_button)
+	var exit_button := Button.new()
+	exit_button.text = "Quit"
+	exit_button.pressed.connect(get_tree().quit)
+	box.add_child(exit_button)
 
 
-func _show_leaderboard() -> void:
+func _show_leaderboard(in_game := false) -> void:
 	var box := _open_overlay()
-	box.custom_minimum_size = Vector2(640, 0)
+	box.custom_minimum_size = Vector2(minf(640.0, last_dp.x - 70.0) if compact else 640.0, 0)
 	var title := Label.new()
 	title.text = "Leaderboard"
 	title.add_theme_font_size_override("font_size", 24)
@@ -810,5 +1038,5 @@ func _show_leaderboard() -> void:
 		HighScore.format_time(HighScore.played_within(30))]))
 	var back := Button.new()
 	back.text = "Back"
-	back.pressed.connect(_show_setup)
+	back.pressed.connect(_close_overlay if in_game else _show_setup)
 	box.add_child(back)

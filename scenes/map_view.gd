@@ -16,7 +16,7 @@ const TICKET_COLORS := [
 const PAPER := Color("f3f0e8")
 # The whole schematic fits this rectangle; the view stretches it to fill the window.
 const WORLD_RECT := Rect2(0, -90, 1230, 890)  # includes the borough-name strips
-const MAX_ZOOM := 3.0  # relative to the fitted view
+const MAX_ZOOM := 5.0  # relative to the fitted view
 const FONT_SIZE := 16
 const SHORT_NAMES := {
 	"Prospect Lefferts Gardens": "PLG", "Upper West Side": "UWS", "Financial District": "FIDI", "Long Island City": "LIC",
@@ -39,6 +39,10 @@ var preview: Array = []  # tickets ticked in the choice dialog, shown before you
 var _all_tickets: Array = []
 var flash_route := -1  # route to pulse after a bot claims it
 var flash_alpha := 0.0
+var controls: HBoxContainer  # the zoom buttons; main moves them into the side column on phones
+var _touches := {}  # finger index -> position, for pinch zoom
+var _pinch_dist := 0.0
+var _phone := false
 var label_scale := 1.0  # bigger on small screens so neighborhood names stay readable
 var zoom := 1.0  # 1 = whole map stretched to fill the window
 var claim_style := 0  # index into ClaimArt.STYLES, chosen on the setup screen
@@ -59,6 +63,7 @@ func _ready() -> void:
 	var box := HBoxContainer.new()
 	box.position = Vector2(8, 8)
 	add_child(box)
+	controls = box
 	for spec in [["+", 1.5], ["−", 1.0 / 1.5], ["Fit", 0.0]]:
 		var b := Button.new()
 		b.text = spec[0]
@@ -96,7 +101,7 @@ func _font_px() -> int:
 
 
 func _borough_px() -> int:
-	return roundi(BOROUGH_FONT * label_scale)
+	return roundi(BOROUGH_FONT * (0.6 if _phone else label_scale))
 
 
 func reset_view() -> void:
@@ -271,7 +276,7 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 							cost += 12.0
 			cost += rect.get_center().distance_to(c) * 1.5  # prefer staying next to the dot
 			if not screen.encloses(rect):
-				cost += 1000.0
+				cost += 8000.0 if _phone else 1000.0
 			if cost < best_cost:
 				best_cost = cost
 				chosen = p
@@ -319,6 +324,24 @@ func _pick(pos: Vector2) -> int:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touches[event.index] = event.position
+		else:
+			_touches.erase(event.index)
+		_pinch_dist = 0.0
+		if _touches.size() >= 2:
+			_dragged = true  # a two-finger gesture is never a tap
+		return
+	if event is InputEventScreenDrag:
+		_touches[event.index] = event.position
+		if _touches.size() == 2:
+			var pts: Array = _touches.values()
+			var d: float = pts[0].distance_to(pts[1])
+			if _pinch_dist > 0.0 and d > 0.0:
+				_zoom_at((pts[0] + pts[1]) / 2.0, d / _pinch_dist)
+			_pinch_dist = d
+		return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
@@ -336,6 +359,8 @@ func _gui_input(event: InputEvent) -> void:
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_zoom_at(event.position, 1.0 / 1.15)
 	elif event is InputEventMouseMotion:
+		if _touches.size() >= 2:
+			return  # the pinch handles it
 		if _pressing:
 			if not _dragged and event.position.distance_to(_press_pos) > 6.0:
 				_dragged = true
@@ -366,7 +391,8 @@ func _notification(what: int) -> void:
 
 
 func _draw() -> void:
-	label_scale = clampf(1200.0 / size.x, 1.0, 1.6)  # phone-sized views get bigger names
+	_phone = size.x < 800.0
+	label_scale = lerpf(0.75, 1.3, clampf((zoom - 1.0) / 1.5, 0.0, 1.0)) if _phone else clampf(1200.0 / size.x, 1.0, 1.6)  # small views get bigger names
 	draw_rect(Rect2(Vector2.ZERO, size), PAPER)
 	var font := ThemeDB.fallback_font
 	var width := _route_width()

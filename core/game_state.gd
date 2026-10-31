@@ -1,7 +1,9 @@
 class_name GameState
 extends RefCounted
 
-const START_TRAINS := 32
+## Trains each player starts with, by player count. Fewer players need more trains to use the board;
+## with 5 players 30 claims about 47 of the 65 routes, with 2 players 40 claims about 27.
+const TRAINS_BY_PLAYERS := {2: 40, 3: 36, 4: 33, 5: 30}
 const WILD := "wild"
 const END_TRAINS := 2
 const MAX_TURNS := 250
@@ -25,7 +27,7 @@ var rng := RandomNumberGenerator.new()
 func _init(player_names: Array, seed_value: int = 0) -> void:
 	rng.seed = seed_value
 	for n in player_names:
-		players.append({"name": n, "hand": {}, "trains": START_TRAINS, "tickets": [], "score": 0})
+		players.append({"name": n, "hand": {}, "trains": TRAINS_BY_PLAYERS[player_names.size()], "tickets": [], "score": 0})
 	_build_deck()
 	for t in MapData.TICKETS:
 		var cost: int = plan_path(-1, t[0], t[1]).cost

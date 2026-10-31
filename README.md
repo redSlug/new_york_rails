@@ -13,6 +13,7 @@ or `./play.sh`. The game starts fullscreen (F11 toggles). If you press F5 in the
 ## How to play
 
 - Pick how many computer opponents (1–4) on the start screen. **Restart game** brings it back.
+- Each player starts with more trains when fewer play (40 with 2 players down to 30 with 5), so the board fills up about the same.
 - Map controls: mouse wheel, pinch, or the +/−/Fit buttons to zoom; drag to pan; click a route to claim it.
 - You start with 3 destination tickets and must keep at least 2.
 - On your turn, do one of:
@@ -42,3 +43,16 @@ Covers the rules engine, checks the map for crossing/overlapping routes, and sim
 ## Not implemented yet
 
 Double routes, undo, sound, and visual polish.
+
+## To do
+
+- Cache-busting web deploys: give each exported build new file names so browsers never show a stale copy (right now a hard refresh may be needed after an update).
+
+## Nice to have
+
+- Export and import the leaderboard, so scores can move between devices (the web version keeps them per browser).
+
+## Phone / web
+
+- Runs in a browser: `godot --headless --export-release Web web/index.html` (needs the 4.7.2 export templates). Published at https://redslug.github.io/new_york_rails_play/ by a GitHub Action on every push to `main` (`.github/workflows/deploy-web.yml`; needs the `PLAY_DEPLOY_KEY` secret).
+- Windows under 1000 px wide get the phone layout: map fills the screen, buttons down the right edge, pinch to zoom.

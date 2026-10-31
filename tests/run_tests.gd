@@ -105,7 +105,7 @@ func _init() -> void:
 	g.current = 0
 	check(claim_for(g, r1.a, r1.b) == "already claimed", "no double claim")
 	check(claim_for(g, r2.a, r2.b) == "", "claim second route")
-	check(g.players[0].trains == GameState.START_TRAINS - r1.length - r2.length, "trains deducted")
+	check(g.players[0].trains == GameState.TRAINS_BY_PLAYERS[g.players.size()] - r1.length - r2.length, "trains deducted")
 	g.players[0].tickets = [{"a": end1, "b": end2, "points": 5}]
 	check(g.is_connected_by(0, end1, end2), "ticket connected via claimed routes")
 	check(not g.is_connected_by(0, end1, "Far Rockaway") or end2 == "Far Rockaway", "not connected")
