@@ -391,7 +391,7 @@ func _notification(what: int) -> void:
 
 
 func _draw() -> void:
-	_phone = size.x < 800.0
+	_phone = size.x < 1000.0
 	label_scale = lerpf(0.75, 1.3, clampf((zoom - 1.0) / 1.5, 0.0, 1.0)) if _phone else clampf(1200.0 / size.x, 1.0, 1.6)  # small views get bigger names
 	draw_rect(Rect2(Vector2.ZERO, size), PAPER)
 	var font := ThemeDB.fallback_font

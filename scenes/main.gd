@@ -35,6 +35,10 @@ var restart_button: Button
 var quit_button: Button
 var rotate_hint: Control
 var last_dp := Vector2.ZERO
+var hide_top := false  # phones: hide the player pills / the card strip / the button column for more map
+var hide_bottom := false
+var hide_side := false
+var side_peek: Button
 var game_id := 0  # bumped on restart so a stale bot loop exits
 
 
@@ -137,6 +141,39 @@ func _build_ui() -> void:
 	zoom_grid = GridContainer.new()
 	zoom_grid.columns = 2
 	side.add_child(zoom_grid)
+	var bars_row := HBoxContainer.new()  # three toggles for more map: hide top, hide bottom, hide this column
+	bars_row.add_theme_constant_override("separation", 4)
+	side.add_child(bars_row)
+	for spec in [["▲", "Hide or show the top bar", "top"], ["▼", "Hide or show the bottom bar", "bottom"], ["▶", "Hide these buttons", "side"]]:
+		var tb := Button.new()
+		tb.text = spec[0]
+		tb.tooltip_text = spec[1]
+		tb.toggle_mode = true
+		tb.custom_minimum_size = Vector2(34, 32)
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.toggled.connect(func(on: bool) -> void:
+			match spec[2]:
+				"top": hide_top = on
+				"bottom": hide_bottom = on
+				_: hide_side = on
+			_place_map())
+		bars_row.add_child(tb)
+	side_peek = Button.new()  # what is left of the side column when it is hidden
+	side_peek.text = "◀"
+	side_peek.custom_minimum_size = Vector2(40, 40)
+	side_peek.visible = false
+	side_peek.pressed.connect(func() -> void:
+		hide_side = false
+		for b in bars_row.get_children():
+			if b.tooltip_text == "Hide these buttons":
+				b.button_pressed = false
+		_place_map())
+	add_child(side_peek)
+	side_peek.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	side_peek.offset_left = -48
+	side_peek.offset_right = -8
+	side_peek.offset_top = 8
+	side_peek.offset_bottom = 48
 
 	tray = PanelContainer.new()
 	tray.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.97)))
@@ -209,14 +246,10 @@ func _apply_layout() -> void:
 		get_window().content_scale_size = want
 	restart_button.visible = not compact
 	quit_button.visible = not compact
-	side.visible = compact
 	rotate_hint.visible = compact and dp.y > dp.x
 	var top_row: HBoxContainer = top_frame.get_child(0)
 	top_row.alignment = BoxContainer.ALIGNMENT_BEGIN if compact else BoxContainer.ALIGNMENT_CENTER
-	top_frame.offset_right = -(SIDE_W + 16) if compact else -8
 	top_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if compact else _panel_style(Color(0.1, 0.14, 0.19, 0.95)))
-	bar_frame.offset_right = -(SIDE_W + 16) if compact else -8
-	map_view.offset_right = -(SIDE_W + 16) if compact else 0
 	if was != compact:  # move the zoom buttons between the map's corner and the side column
 		var from: Node = map_view.controls if compact else zoom_grid
 		var to: Node = zoom_grid if compact else map_view.controls
@@ -224,8 +257,28 @@ func _apply_layout() -> void:
 			from.remove_child(b)
 			to.add_child(b)
 		bar_height = 0.0
+	_place_map()
 	if g != null:
 		_refresh()
+
+
+# Where the map sits: it gives up space to whichever bars are showing.
+func _place_map() -> void:
+	var top := compact and hide_top
+	var bottom := compact and hide_bottom
+	var side_hidden := compact and hide_side
+	top_frame.visible = not top
+	bar_frame.visible = not bottom
+	side.visible = compact and not side_hidden
+	side_peek.visible = side_hidden
+	var right := -(SIDE_W + 16) if compact and not side_hidden else (0.0 if compact else -8.0)
+	top_frame.offset_right = right if compact else -8.0
+	bar_frame.offset_right = right if compact else -8.0
+	tray.offset_right = right if compact else -8.0
+	map_view.offset_right = right if compact else 0.0
+	map_view.offset_top = 0.0 if top else top_frame.get_combined_minimum_size().y + (8.0 if compact else 14.0)
+	map_view.offset_bottom = 0.0 if bottom else -(bar_height + 12.0)
+	map_view.queue_redraw()
 
 
 func _tint_button(b: Button, col: Color) -> void:
@@ -672,7 +725,7 @@ func _refresh() -> void:
 		chip.score = g.players[i].score
 		chip.active = i == g.current and g.phase != "over"
 		score_box.add_child(chip)
-	map_view.offset_top = top_frame.get_combined_minimum_size().y + (8.0 if compact else 14.0)
+	_place_map()
 
 	for c in ticket_row.get_children():
 		ticket_row.remove_child(c)
@@ -789,7 +842,7 @@ func _rebuild_bar() -> void:
 	# The map ends where the bottom strip begins, so the strip never covers it.
 	# It only ever grows, so the map doesn't jump when the bar's height wobbles.
 	bar_height = maxf(bar_height, bar_frame.get_combined_minimum_size().y)
-	map_view.offset_bottom = -(bar_height + 12.0)
+	_place_map()
 	_rebuild_tray(live)
 
 
@@ -802,7 +855,7 @@ func _rebuild_tray(live_now := true) -> void:
 	tray.visible = compact and tray_open and live
 	if not tray.visible:
 		return
-	tray.offset_bottom = -(bar_height + 16.0)
+	tray.offset_bottom = -8.0 if hide_bottom else -(bar_height + 16.0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	tray.add_child(row)
