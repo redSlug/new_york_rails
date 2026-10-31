@@ -175,8 +175,12 @@ func _build_ui() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_F11:
-		var w := get_window()
-		w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+		_toggle_fullscreen()
+
+
+func _toggle_fullscreen() -> void:
+	var w := get_window()
+	w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 
 
 # The window size in CSS-style pixels, so a phone reports its ~800x360 and not its raw pixel count.
@@ -240,7 +244,7 @@ func _show_menu() -> void:
 	title.text = "Menu"
 	title.add_theme_font_size_override("font_size", 22)
 	box.add_child(title)
-	for spec in [["Keep playing", _close_overlay], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Quit", _confirm_quit]]:
+	for spec in [["Keep playing", _close_overlay], ["Full screen", _toggle_fullscreen], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Quit", _confirm_quit]]:
 		var b := Button.new()
 		b.text = spec[0]
 		b.custom_minimum_size = Vector2(0, 44)
