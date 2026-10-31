@@ -395,6 +395,7 @@ func _show_setup() -> void:
 		cols.add_child(left)
 		right = VBoxContainer.new()
 		right.add_theme_constant_override("separation", 6)
+		right.custom_minimum_size = Vector2(154, 0)  # as wide as the 2x2 bot buttons, so Leaderboard and Quit do not stick out
 		cols.add_child(right)
 	left.add_child(_section("Your name"))
 	var name_edit := LineEdit.new()
@@ -456,7 +457,7 @@ func _show_setup() -> void:
 	style_buttons[setup_style].button_pressed = true
 	left.add_child(style_row)
 
-	right.add_child(_section("Play against how many bots?" if compact else "How many computer opponents?"))
+	right.add_child(_section("How many bots?" if compact else "How many computer opponents?"))
 	var row: Container
 	if compact:
 		var grid := GridContainer.new()
@@ -911,6 +912,10 @@ func _open_overlay() -> VBoxContainer:
 	overlay.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
+	var solid := _panel_style(Color("1b2430"))  # opaque, so the map and buttons behind don't show through
+	solid.set_border_width_all(2)
+	solid.border_color = Color(1, 1, 1, 0.18)
+	panel.add_theme_stylebox_override("panel", solid)
 	if compact:  # a short screen: let the dialog scroll instead of running off the edges
 		var scroll := ScrollContainer.new()
 		scroll.custom_minimum_size = Vector2(minf(last_dp.x - 16.0, 760.0), last_dp.y - 16.0)
