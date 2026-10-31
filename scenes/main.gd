@@ -242,9 +242,13 @@ func _dp() -> Vector2:
 
 
 func _apply_layout() -> void:
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit:
+		return  # the on-screen keyboard resizes the page; rebuilding under it would close the keyboard
 	var dp := _dp()
 	if dp == last_dp:
 		return
+	var rotated := absf(dp.x - last_dp.x) > 60.0 or (dp.x > dp.y) != (last_dp.x > last_dp.y)
 	last_dp = dp
 	var was := compact
 	compact = dp.x < 1000.0
@@ -269,7 +273,7 @@ func _apply_layout() -> void:
 	_place_map()
 	if g != null:
 		_refresh()
-	if overlay != null and dialog_rebuild.is_valid():  # a dialog built before the rotation is the wrong size now
+	if rotated and overlay != null and dialog_rebuild.is_valid():  # a dialog built before the rotation is the wrong size now
 		dialog_rebuild.call()
 
 
