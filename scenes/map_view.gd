@@ -39,6 +39,7 @@ var preview: Array = []  # tickets ticked in the choice dialog, shown before you
 var _all_tickets: Array = []
 var flash_route := -1  # route to pulse after a bot claims it
 var flash_alpha := 0.0
+var label_scale := 1.0  # bigger on small screens so neighborhood names stay readable
 var zoom := 1.0  # 1 = whole map stretched to fill the window
 var claim_style := 0  # index into ClaimArt.STYLES, chosen on the setup screen
 var player_colors: Array = PLAYER_COLORS.duplicate()  # per player; the human picks theirs
@@ -88,6 +89,14 @@ func toggle_ticket(key: String) -> void:
 	else:
 		hidden_tickets[key] = true
 	queue_redraw()
+
+
+func _font_px() -> int:
+	return roundi(FONT_SIZE * label_scale)
+
+
+func _borough_px() -> int:
+	return roundi(BOROUGH_FONT * label_scale)
 
 
 func reset_view() -> void:
@@ -150,7 +159,7 @@ func _overlap_area(rect: Rect2, others: Array) -> float:
 
 # Decides where every piece of text goes so nothing overlaps: ticket badges first, then city names.
 func _update_layout(font: Font, radius: float, width: float) -> void:
-	var key := [size, zoom, pan, g.claimed.hash() if g != null else 0, tickets.hash(), preview.hash(), show_tickets, claim_style, hidden_tickets.hash()]
+	var key := [size, label_scale, zoom, pan, g.claimed.hash() if g != null else 0, tickets.hash(), preview.hash(), show_tickets, claim_style, hidden_tickets.hash()]
 	if key == _layout_key:
 		return
 	_layout_key = key
@@ -161,9 +170,9 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 	var screen := Rect2(Vector2.ZERO, size)
 	var taken: Array = [Rect2(0, 0, 220, 46)]  # the zoom buttons, then everything placed
 	for name in BOROUGH_LABELS:
-		var lw := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, BOROUGH_FONT).x
+		var lw := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, _borough_px()).x
 		var bp := _s(BOROUGH_LABELS[name])
-		taken.append(Rect2(bp.x - lw / 2.0 - 4, bp.y - BOROUGH_FONT, lw + 8, BOROUGH_FONT + 10))
+		taken.append(Rect2(bp.x - lw / 2.0 - 4, bp.y - _borough_px(), lw + 8, _borough_px() + 10))
 	if g != null and claim_style >= 2:  # bullets with a player's initial sit mid-route
 		for i in g.claimed:
 			var segs := _segments(i)
@@ -226,13 +235,13 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 		taken.append(best_rect)
 
 	var margin := width * 1.3 + 4.0 if claim_style >= 3 else width * 0.7 + 3.0
-	var fs := float(FONT_SIZE)
+	var fs := float(_font_px())
 	for city in MapData.CITIES:
 		var c: Vector2 = dots[city]
 		if not screen.grow(-4).has_point(c):
 			continue
 		var label: String = SHORT_NAMES.get(city, city)
-		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x
+		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px()).x
 		var spots := [  # label baselines: beside, above/below, then diagonals
 			c + Vector2(radius + 5, fs * 0.35), c + Vector2(-radius - 5 - w, fs * 0.35),
 			c + Vector2(-w / 2.0, -radius - 6), c + Vector2(-w / 2.0, radius + fs + 2),
@@ -247,7 +256,7 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 		var chosen_rect := Rect2()
 		var best_cost := INF
 		for p in spots:
-			var rect := Rect2(p.x - 3, p.y - FONT_SIZE, w + 6, FONT_SIZE + 6)
+			var rect := Rect2(p.x - 3, p.y - _font_px(), w + 6, _font_px() + 6)
 			var cost := _overlap_area(rect, taken)
 			for other in dots:  # other stops (with room for ticket rings) and this one's own dot
 				var dr := radius + (3.0 if other == city else 16.0)
@@ -357,6 +366,7 @@ func _notification(what: int) -> void:
 
 
 func _draw() -> void:
+	label_scale = clampf(1200.0 / size.x, 1.0, 1.6)  # phone-sized views get bigger names
 	draw_rect(Rect2(Vector2.ZERO, size), PAPER)
 	var font := ThemeDB.fallback_font
 	var width := _route_width()
@@ -398,11 +408,11 @@ func _draw() -> void:
 	for city in _label_pos:
 		var label: String = SHORT_NAMES.get(city, city)
 		var pos: Vector2 = _label_pos[city]
-		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x
-		draw_rect(Rect2(pos.x - 3, pos.y - FONT_SIZE, w + 6, FONT_SIZE + 6), Color(1, 1, 1, 0.95))
-		draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, Color("1b2430"))
+		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px()).x
+		draw_rect(Rect2(pos.x - 3, pos.y - _font_px(), w + 6, _font_px() + 6), Color(1, 1, 1, 0.95))
+		draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px(), Color("1b2430"))
 	for label in BOROUGH_LABELS:  # borough names sit in the clear strips above and below the stops
-		var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, BOROUGH_FONT).x
-		draw_string(font, _s(BOROUGH_LABELS[label]) + Vector2(-lw / 2.0, 0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, BOROUGH_FONT, Color("33414f"))
+		var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _borough_px()).x
+		draw_string(font, _s(BOROUGH_LABELS[label]) + Vector2(-lw / 2.0, 0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, _borough_px(), Color("33414f"))
 	if turn_color.a > 0.0:
 		draw_rect(Rect2(Vector2(3, 3), size - Vector2(6, 6)), turn_color, false, 6.0)
