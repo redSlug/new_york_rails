@@ -35,6 +35,7 @@ var restart_button: Button
 var quit_button: Button
 var rotate_hint: Control
 var last_dp := Vector2.ZERO
+var insets := Vector4.ZERO  # safe-area insets on a phone (notch, home bar), CSS px: top, right, bottom, left
 var dialog_rebuild := Callable()  # redraws the open dialog at the new size after a rotation
 var hide_top := false  # phones: hide the player pills / the card strip / the button column for more map
 var hide_bottom := false
@@ -264,11 +265,33 @@ func _apply_layout() -> void:
 			from.remove_child(b)
 			to.add_child(b)
 		bar_height = 0.0
+	insets = _read_insets() if compact else Vector4.ZERO
 	_place_map()
 	if g != null:
 		_refresh()
 	if overlay != null and dialog_rebuild.is_valid():  # a dialog built before the rotation is the wrong size now
 		dialog_rebuild.call()
+
+
+func _read_insets() -> Vector4:
+	if not OS.has_feature("web"):
+		return Vector4.ZERO
+	var js := "(function(){var d=document.createElement('div');d.style.cssText='position:fixed;left:0;top:0;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';document.body.appendChild(d);var s=getComputedStyle(d);var r=[s.paddingTop,s.paddingRight,s.paddingBottom,s.paddingLeft].map(parseFloat).join(',');document.body.removeChild(d);return r;})()"
+	var parts := str(JavaScriptBridge.eval(js)).split(",")
+	if parts.size() != 4:
+		return Vector4.ZERO
+	return Vector4(float(parts[0]), float(parts[1]), float(parts[2]), float(parts[3]))
+
+
+func _inset() -> Vector4:
+	return insets if compact else Vector4.ZERO
+
+
+# Right edge for the strips along the top and bottom: clear of the button column and the notch.
+func _frame_right() -> float:
+	if compact:
+		return (0.0 if hide_side else -(SIDE_W + 16.0)) - insets.y
+	return -8.0
 
 
 # Where the map sits: it gives up space to whichever bars are showing.
@@ -280,13 +303,27 @@ func _place_map() -> void:
 	bar_frame.visible = not bottom
 	side.visible = compact and not side_hidden
 	side_peek.visible = side_hidden
-	var right := -(SIDE_W + 16) if compact and not side_hidden else (0.0 if compact else -8.0)
-	top_frame.offset_right = right if compact else -8.0
-	bar_frame.offset_right = right if compact else -8.0
-	tray.offset_right = right if compact else -8.0
-	map_view.offset_right = right if compact else 0.0
-	map_view.offset_top = 0.0 if top else top_frame.get_combined_minimum_size().y + (8.0 if compact else 14.0)
-	map_view.offset_bottom = 0.0 if bottom else -(bar_height + 12.0)
+	var inset := _inset()
+	var right := _frame_right()
+	top_frame.offset_left = 8.0 + inset.w
+	top_frame.offset_top = 6.0 + inset.x
+	top_frame.offset_right = right
+	bar_frame.offset_left = 8.0 + inset.w
+	bar_frame.offset_right = right
+	bar_frame.offset_bottom = -(6.0 + inset.z)
+	tray.offset_left = 8.0 + inset.w
+	tray.offset_right = right
+	side.offset_left = -(SIDE_W + 8.0) - inset.y
+	side.offset_right = -8.0 - inset.y
+	side.offset_top = 8.0 + inset.x
+	side_peek.offset_left = -48.0 - inset.y
+	side_peek.offset_right = -8.0 - inset.y
+	side_peek.offset_top = 8.0 + inset.x
+	side_peek.offset_bottom = 48.0 + inset.x
+	map_view.offset_left = inset.w
+	map_view.offset_right = (right + 8.0) if compact else 0.0
+	map_view.offset_top = (inset.x if top else inset.x + top_frame.get_combined_minimum_size().y + 8.0) if compact else top_frame.get_combined_minimum_size().y + 14.0
+	map_view.offset_bottom = -inset.z if bottom else -(bar_height + 12.0 + inset.z)
 	map_view.queue_redraw()
 
 
@@ -536,6 +573,26 @@ func _on_tap(c: Control, action: Callable) -> void:
 				start[0] = ev.position
 			elif ev.position.distance_to(start[0]) < 10.0:
 				action.call())
+
+
+# Lets a bottom-anchored panel be dragged around the screen by any of its `handles`.
+func _make_draggable(panel: Control, handles: Array) -> void:
+	var state := {"down": false, "free": false}
+	var on_input := func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			state.down = ev.pressed
+		elif ev is InputEventMouseMotion and state.down:
+			if not state.free:  # from now on the panel is placed by position, not pinned to the bottom
+				var r := panel.get_global_rect()
+				panel.grow_vertical = Control.GROW_DIRECTION_END
+				panel.set_anchors_preset(Control.PRESET_TOP_LEFT, false)
+				panel.size = r.size
+				panel.position = r.position
+				state.free = true
+			var limit := get_viewport_rect().size - panel.size
+			panel.position = (panel.position + ev.relative).clamp(Vector2.ZERO, limit.max(Vector2.ZERO))
+	for h in handles:
+		h.gui_input.connect(on_input)
 
 
 func _section(text: String) -> Label:
@@ -924,7 +981,7 @@ func _rebuild_tray(live_now := true) -> void:
 	tray.visible = compact and tray_open and live
 	if not tray.visible:
 		return
-	tray.offset_bottom = -8.0 if hide_bottom else -(bar_height + 16.0)
+	tray.offset_bottom = -(8.0 + _inset().z) if hide_bottom else -(bar_height + 16.0 + _inset().z)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	tray.add_child(row)
@@ -971,6 +1028,11 @@ func _open_overlay() -> VBoxContainer:
 	var center := CenterContainer.new()
 	overlay.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var inset := _inset()
+	center.offset_left = inset.w
+	center.offset_right = -inset.y
+	center.offset_top = inset.x
+	center.offset_bottom = -inset.z
 	var panel := PanelContainer.new()
 	var solid := _panel_style(Color("1b2430"))  # opaque, so the map and buttons behind don't show through
 	solid.set_border_width_all(2)
@@ -978,7 +1040,7 @@ func _open_overlay() -> VBoxContainer:
 	panel.add_theme_stylebox_override("panel", solid)
 	if compact:  # a short screen: let the dialog scroll instead of running off the edges
 		var scroll := ScrollContainer.new()
-		scroll.custom_minimum_size = Vector2(minf(last_dp.x - 16.0, 760.0), last_dp.y - 16.0)
+		scroll.custom_minimum_size = Vector2(minf(last_dp.x - inset.y - inset.w - 16.0, 760.0), last_dp.y - inset.x - inset.z - 16.0)
 		center.add_child(scroll)
 		scroll.add_child(panel)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL  # the dialog spans the screen; its content is centered
@@ -1020,9 +1082,9 @@ func _show_ticket_dialog() -> void:
 	overlay.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	panel.offset_left = 8
-	panel.offset_right = -(SIDE_W + 16) if compact else -8
-	panel.offset_bottom = -6
+	panel.offset_left = 8.0 + _inset().w
+	panel.offset_right = _frame_right()
+	panel.offset_bottom = -(6.0 + _inset().z)
 	panel.custom_minimum_size.y = bar_frame.size.y
 	panel.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.98)))
 	var margin := MarginContainer.new()
@@ -1033,8 +1095,11 @@ func _show_ticket_dialog() -> void:
 	row.add_theme_constant_override("separation", 8 if compact else 12)
 	margin.add_child(row)
 	var title := Label.new()
-	title.text = ("Keep\n%d+" if compact else "Choose tickets\nkeep at least %d\nchecked ones show on the map") % g.min_keep
+	title.text = "⠿ " + ("Keep\n%d+" if compact else "Choose tickets\nkeep at least %d\nchecked ones show on the map") % g.min_keep
+	title.mouse_filter = Control.MOUSE_FILTER_STOP
+	title.mouse_default_cursor_shape = Control.CURSOR_DRAG
 	row.add_child(title)
+	_make_draggable(panel, [title, panel])  # so it can be moved off the part of the map you want to see
 
 	var confirm := Button.new()
 	confirm.text = "Keep\nselected"

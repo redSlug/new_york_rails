@@ -18,6 +18,7 @@ with open("web/index.manifest.json", "w") as f:
 # iOS: the label comes from this meta tag (otherwise the page title, "New York Rails")
 with open("web/index.html") as f:
     html = f.read()
+html = html.replace('initial-scale=1.0"', 'initial-scale=1.0, viewport-fit=cover"', 1)  # draw edge to edge; the game keeps clear of the notch itself
 tags = '<meta name="apple-mobile-web-app-title" content="%s">\n\t\t<meta name="application-name" content="%s">\n\t\t<meta name="apple-mobile-web-app-capable" content="yes">\n\t\t' % (name, name)
 marker = "<title>"
 assert marker in html
