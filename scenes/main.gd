@@ -27,6 +27,7 @@ var game_id := 0  # bumped on restart so a stale bot loop exits
 
 
 func _ready() -> void:
+	ThemeDB.fallback_font = load("res://assets/DejaVuSans.ttf")  # the built-in font lacks arrows and stars, and a web build has no system fonts to borrow
 	_build_ui()
 	_show_setup()
 
