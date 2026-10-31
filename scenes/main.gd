@@ -782,7 +782,8 @@ func _refresh() -> void:
 		c.queue_free()
 	for i in g.players.size():
 		var chip := PlayerChip.new()
-		chip.set_compact(compact)
+		# on a phone the pills shrink to share the room beside the button column
+		chip.set_compact(compact, clampf((last_dp.x - SIDE_W - 24.0 - 10.0 * g.players.size()) / g.players.size(), 90.0, 128.0))
 		chip.color = map_view.player_colors[i]
 		chip.initial = g.players[i].name.left(1)
 		chip.player_name = g.players[i].name
@@ -1029,15 +1030,15 @@ func _show_ticket_dialog() -> void:
 		margin.add_theme_constant_override("margin_" + side, 10)
 	panel.add_child(margin)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 8 if compact else 12)
 	margin.add_child(row)
 	var title := Label.new()
-	title.text = ("Keep at\nleast %d" if compact else "Choose tickets\nkeep at least %d\nchecked ones show on the map") % g.min_keep
+	title.text = ("Keep\n%d+" if compact else "Choose tickets\nkeep at least %d\nchecked ones show on the map") % g.min_keep
 	row.add_child(title)
 
 	var confirm := Button.new()
 	confirm.text = "Keep\nselected"
-	confirm.custom_minimum_size = Vector2(84 if compact else 120, 0)
+	confirm.custom_minimum_size = Vector2(72 if compact else 120, 0)
 	var boxes: Array = []
 	var frames: Array = []
 	var update := func() -> void:
@@ -1065,7 +1066,7 @@ func _show_ticket_dialog() -> void:
 		if compact:
 			cb.add_theme_font_size_override("font_size", 12)
 			cb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			cb.custom_minimum_size = Vector2(120, 0)
+			cb.custom_minimum_size = Vector2(96, 0)
 		cb.button_pressed = true
 		cb.toggled.connect(func(_on: bool) -> void: update.call())
 		frame.add_child(cb)

@@ -18,9 +18,9 @@ func _init() -> void:
 	custom_minimum_size = Vector2(236, 62)  # five of these plus two buttons must fit a 1440 window
 
 
-func set_compact(on: bool) -> void:
+func set_compact(on: bool, width := 128.0) -> void:
 	compact = on
-	custom_minimum_size = Vector2(128, 44) if on else Vector2(236, 62)
+	custom_minimum_size = Vector2(width, 44) if on else Vector2(236, 62)
 
 
 func _plural(n: int, word: String) -> String:
@@ -42,7 +42,7 @@ func _draw() -> void:
 		draw_circle(cc, 14, color)
 		var iw := font.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 		draw_string(font, cc + Vector2(-iw / 2.0, 5), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("111111"))
-		draw_string(font, Vector2(40, 18), player_name, HORIZONTAL_ALIGNMENT_LEFT, 56, 12, Color.WHITE)
+		draw_string(font, Vector2(40, 18), player_name, HORIZONTAL_ALIGNMENT_LEFT, size.x - 40 - 26, 12, Color.WHITE)
 		draw_string(font, Vector2(0, 20), str(score), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 8, 17, Color.WHITE)
 		draw_string(font, Vector2(40, 35), _plural(trains, "train"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 44, 11, Color(1, 1, 1, 0.9))
 		return
