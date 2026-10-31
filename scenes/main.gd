@@ -516,6 +516,17 @@ func _confirm_quit() -> void:
 	box.add_child(row)
 
 
+# Calls `action` when `c` is clicked or tapped, but not when the press turns into a drag (scrolling).
+func _on_tap(c: Control, action: Callable) -> void:
+	var start := [Vector2.ZERO]
+	c.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			if ev.pressed:
+				start[0] = ev.position
+			elif ev.position.distance_to(start[0]) < 10.0:
+				action.call())
+
+
 func _section(text: String) -> Label:
 	var l := Label.new()
 	l.text = text
@@ -1144,5 +1155,9 @@ func _show_leaderboard(in_game := false) -> void:
 		HighScore.format_time(HighScore.played_within(30))]))
 	var back := Button.new()
 	back.text = "Back"
-	back.pressed.connect(_close_overlay if in_game else _show_setup)
+	var go_back: Callable = _close_overlay if in_game else _show_setup
+	back.pressed.connect(go_back)
 	box.add_child(back)
+	box.add_child(_section("or tap anywhere to go back"))
+	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
+		_on_tap(node, go_back)
