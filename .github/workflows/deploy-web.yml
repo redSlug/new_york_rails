@@ -47,9 +47,7 @@ jobs:
 
       - name: Export Web
         run: |
-          mkdir -p web
-          godot --headless --export-release Web web/index.html
-          touch web/.nojekyll
+          tools/export_web.sh
 
       - name: Publish to new_york_rails_play
         env:
