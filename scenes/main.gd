@@ -707,6 +707,41 @@ func _on_deck() -> void:
 func _on_tickets() -> void:
 	if not _can_act():
 		return
+	var open: Array = g.players[HUMAN].tickets.filter(func(tk): return not g.is_connected_by(HUMAN, tk.a, tk.b))
+	if open.is_empty() or overlay != null:
+		_draw_tickets()
+		return
+	# More tickets mean more to finish, and each unfinished one costs points at the end, so check first.
+	var box := _open_overlay()
+	var title := Label.new()
+	title.text = "You still have %d unfinished ticket%s" % [open.size(), "" if open.size() == 1 else "s"]
+	title.add_theme_font_size_override("font_size", 20)
+	box.add_child(title)
+	var lost := 0
+	for tk in open:
+		var l := Label.new()
+		l.text = "%s → %s   (−%d if unfinished)" % [tk.a, tk.b, tk.points]
+		box.add_child(l)
+		lost += tk.points
+	box.add_child(_section("They would cost you %d points now. Draw more tickets anyway?" % lost))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var yes := Button.new()
+	yes.text = "Draw tickets"
+	yes.custom_minimum_size = Vector2(140, 48)
+	yes.pressed.connect(func() -> void:
+		_close_overlay()
+		_draw_tickets())
+	row.add_child(yes)
+	var no := Button.new()
+	no.text = "Cancel"
+	no.custom_minimum_size = Vector2(140, 48)
+	no.pressed.connect(_close_overlay)
+	row.add_child(no)
+	box.add_child(row)
+
+
+func _draw_tickets() -> void:
 	var err := g.draw_tickets()
 	if err != "":
 		_warn(err)
