@@ -245,7 +245,7 @@ func _apply_layout() -> void:
 	if get_window().content_scale_size != want:
 		get_window().content_scale_size = want
 	restart_button.visible = not compact
-	quit_button.visible = not compact
+	quit_button.visible = not compact and _can_quit()
 	rotate_hint.visible = compact and dp.y > dp.x
 	var top_row: HBoxContainer = top_frame.get_child(0)
 	top_row.alignment = BoxContainer.ALIGNMENT_BEGIN if compact else BoxContainer.ALIGNMENT_CENTER
@@ -298,6 +298,8 @@ func _show_menu() -> void:
 	title.add_theme_font_size_override("font_size", 22)
 	box.add_child(title)
 	for spec in [["Keep playing", _close_overlay], ["Full screen", _toggle_fullscreen], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Quit", _confirm_quit]]:
+		if spec[0] == "Quit" and not _can_quit():
+			continue
 		var b := Button.new()
 		b.text = spec[0]
 		b.custom_minimum_size = Vector2(0, 44)
@@ -477,13 +479,19 @@ func _show_setup() -> void:
 	board_button.text = "Leaderboard"
 	board_button.pressed.connect(_show_leaderboard)
 	right.add_child(board_button)
-	var exit_button := Button.new()
-	exit_button.text = "Quit"
-	exit_button.pressed.connect(get_tree().quit)
-	right.add_child(exit_button)
+	if _can_quit():
+		var exit_button := Button.new()
+		exit_button.text = "Quit"
+		exit_button.pressed.connect(get_tree().quit)
+		right.add_child(exit_button)
 
 
 # Mid-game, a stray click shouldn't throw the game away, so ask first.
+# A web page can't close itself, so a browser or installed web app has no Quit; you leave it the usual way.
+func _can_quit() -> bool:
+	return not OS.has_feature("web")
+
+
 func _confirm_quit() -> void:
 	if overlay != null:
 		return
@@ -1053,10 +1061,11 @@ func _show_game_over() -> void:
 	board_button.text = "Leaderboard"
 	board_button.pressed.connect(_show_leaderboard)
 	box.add_child(board_button)
-	var exit_button := Button.new()
-	exit_button.text = "Quit"
-	exit_button.pressed.connect(get_tree().quit)
-	box.add_child(exit_button)
+	if _can_quit():
+		var exit_button := Button.new()
+		exit_button.text = "Quit"
+		exit_button.pressed.connect(get_tree().quit)
+		box.add_child(exit_button)
 
 
 func _show_leaderboard(in_game := false) -> void:
