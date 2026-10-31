@@ -35,6 +35,7 @@ var restart_button: Button
 var quit_button: Button
 var rotate_hint: Control
 var last_dp := Vector2.ZERO
+var dialog_rebuild := Callable()  # redraws the open dialog at the new size after a rotation
 var hide_top := false  # phones: hide the player pills / the card strip / the button column for more map
 var hide_bottom := false
 var hide_side := false
@@ -46,6 +47,11 @@ func _ready() -> void:
 	ThemeDB.fallback_font = load("res://assets/DejaVuSans.ttf")  # the built-in font lacks arrows and stars, and a web build has no system fonts to borrow
 	_build_ui()
 	get_window().size_changed.connect(_apply_layout)
+	var poll := Timer.new()  # phones can report a rotation late, or not at all, so look again now and then
+	poll.wait_time = 0.4
+	poll.timeout.connect(_apply_layout)
+	add_child(poll)
+	poll.start()
 	_apply_layout()
 	_show_setup()
 
@@ -187,6 +193,7 @@ func _build_ui() -> void:
 	rotate_hint = ColorRect.new()
 	rotate_hint.color = Color("1b2430")
 	rotate_hint.visible = false
+	rotate_hint.z_index = 100  # above any dialog
 	add_child(rotate_hint)
 	rotate_hint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var hint := Label.new()
@@ -260,6 +267,8 @@ func _apply_layout() -> void:
 	_place_map()
 	if g != null:
 		_refresh()
+	if overlay != null and dialog_rebuild.is_valid():  # a dialog built before the rotation is the wrong size now
+		dialog_rebuild.call()
 
 
 # Where the map sits: it gives up space to whichever bars are showing.
@@ -293,6 +302,7 @@ func _show_menu() -> void:
 	if overlay != null:
 		return
 	var box := _open_overlay()
+	dialog_rebuild = _show_menu
 	var title := Label.new()
 	title.text = "Menu"
 	title.add_theme_font_size_override("font_size", 22)
@@ -374,6 +384,7 @@ func _show_setup() -> void:
 	game_id += 1  # stops any bot loop still running
 	busy = false
 	var box := _open_overlay()
+	dialog_rebuild = _show_setup
 	box.custom_minimum_size = Vector2(0 if compact else 640.0, 0)  # on a phone the content decides, so nothing gets clipped
 	var title := Label.new()
 	title.text = "New York Rails"
@@ -989,6 +1000,7 @@ func _close_overlay() -> void:
 	if map_view != null and not map_view.preview.is_empty():
 		map_view.preview = []
 		map_view.queue_redraw()
+	dialog_rebuild = Callable()
 	if overlay != null:
 		overlay.queue_free()
 		overlay = null
@@ -1126,6 +1138,7 @@ func _show_game_over() -> void:
 
 func _show_leaderboard(in_game := false) -> void:
 	var box := _open_overlay()
+	dialog_rebuild = _show_leaderboard.bind(in_game)
 	box.custom_minimum_size = Vector2(minf(640.0, last_dp.x - 70.0) if compact else 640.0, 0)
 	var title := Label.new()
 	title.text = "Leaderboard"
