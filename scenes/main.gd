@@ -1,0 +1,813 @@
+extends Control
+
+const HUMAN := 0
+const BOT_NAMES := ["Ada", "Bo", "Cy", "Di", "Eli", "Flo", "Gus", "Hal"]  # pool; the first ones with a free initial play
+const MAX_BOTS := 4
+const NAME_LENGTH := 12
+const DARK_TEXT := ["yellow", "white"]
+
+var g: GameState
+var map_view: MapView
+var score_box: HBoxContainer
+var top_frame: PanelContainer
+var bar_frame: PanelContainer
+var ticket_row: HFlowContainer
+var toast: PanelContainer
+var toast_label: Label
+var toast_tween: Tween
+var bar: HBoxContainer
+var overlay: Control = null
+var busy := false
+var bar_height := 0.0  # tallest the bottom bar has been
+var game_started_msec := 0  # when the current game began, for the leaderboard time
+var setup_color := 0  # index into MapView.PLAYER_COLORS
+var setup_style := 0  # index into ClaimArt.STYLES
+var setup_name := ""  # the human's name; empty plays as "You"
+var game_id := 0  # bumped on restart so a stale bot loop exits
+
+
+func _ready() -> void:
+	_build_ui()
+	_show_setup()
+
+
+# ---- UI construction ----
+
+func _build_ui() -> void:
+	var bg := ColorRect.new()
+	bg.color = Color("1b2430")
+	add_child(bg)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	map_view = MapView.new()
+	add_child(map_view)
+	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_view.route_clicked.connect(_on_route_clicked)
+
+	# Top strip: one chip per player, and the new-game button
+	top_frame = PanelContainer.new()
+	top_frame.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.95)))
+	add_child(top_frame)
+	top_frame.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top_frame.offset_left = 8
+	top_frame.offset_right = -8
+	top_frame.offset_top = 6
+	var top_row := HBoxContainer.new()
+	top_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_row.add_theme_constant_override("separation", 14)
+	top_frame.add_child(top_row)
+	score_box = HBoxContainer.new()
+	score_box.add_theme_constant_override("separation", 10)
+	top_row.add_child(score_box)
+	var restart := Button.new()
+	restart.text = "↻"
+	restart.tooltip_text = "New game"
+	restart.custom_minimum_size = Vector2(44, 44)
+	restart.pressed.connect(_show_setup)
+	top_row.add_child(restart)
+	var quit_button := Button.new()
+	quit_button.text = "✕"
+	quit_button.tooltip_text = "Quit"
+	quit_button.custom_minimum_size = Vector2(44, 44)
+	quit_button.pressed.connect(_confirm_quit)
+	top_row.add_child(quit_button)
+
+	# Bottom strip: card market and hand. Its border lights up on your turn.
+	bar_frame = PanelContainer.new()
+	add_child(bar_frame)
+	bar_frame.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bar_frame.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bar_frame.offset_left = 8
+	bar_frame.offset_right = -8
+	bar_frame.offset_bottom = -6
+	bar = HBoxContainer.new()
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar.add_theme_constant_override("separation", 40)
+	bar_frame.add_child(bar)
+	ticket_row = HFlowContainer.new()  # your ticket badges, left of the cards
+	ticket_row.custom_minimum_size = Vector2(250, 0)
+	ticket_row.add_theme_constant_override("h_separation", 6)
+	ticket_row.add_theme_constant_override("v_separation", 6)
+	bar.add_child(ticket_row)
+
+	# Brief message for rejected moves, fades on its own
+	toast = PanelContainer.new()
+	toast.add_theme_stylebox_override("panel", _panel_style(Color("b71c1c", 0.94)))
+	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast.visible = false
+	add_child(toast)
+	toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast.offset_top = 14
+	toast_label = Label.new()
+	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast.add_child(toast_label)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and event.keycode == KEY_F11:
+		var w := get_window()
+		w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+
+
+func _panel_style(color: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = color
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(10)
+	return sb
+
+
+func _box(color: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = color
+	sb.set_corner_radius_all(8)
+	sb.set_border_width_all(2)
+	sb.border_color = Color(0, 0, 0, 0.5)
+	return sb
+
+
+# Wild cards: a diagonal rainbow, tinted lighter/darker for hover/pressed/disabled.
+func _rainbow(tint: Color = Color.WHITE) -> StyleBoxTexture:
+	var grad := Gradient.new()
+	grad.colors = PackedColorArray([Color("e53935"), Color("fb8c00"), Color("fdd835"), Color("43a047"), Color("1e88e5"), Color("8e24aa")])
+	grad.offsets = PackedFloat32Array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.width = 64
+	tex.height = 84
+	tex.fill_from = Vector2(0, 0)
+	tex.fill_to = Vector2(1, 1)
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	sb.modulate_color = tint
+	return sb
+
+
+func _text_color(card: String) -> Color:
+	return Color("111111") if DARK_TEXT.has(card) else Color.WHITE
+
+
+func _card_button(card: String, text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(60, 84)
+	var col: Color = MapView.CARD_COLORS[card]
+	b.add_theme_stylebox_override("normal", _box(col))
+	b.add_theme_stylebox_override("hover", _box(col.lightened(0.2)))
+	b.add_theme_stylebox_override("pressed", _box(col.darkened(0.2)))
+	b.add_theme_stylebox_override("disabled", _box(col.darkened(0.35)))
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
+		b.add_theme_color_override(k, _text_color(card))
+	if card == GameState.WILD:
+		b.add_theme_stylebox_override("normal", _rainbow())
+		b.add_theme_stylebox_override("hover", _rainbow(Color(1.2, 1.2, 1.2)))
+		b.add_theme_stylebox_override("pressed", _rainbow(Color(0.8, 0.8, 0.8)))
+		b.add_theme_stylebox_override("disabled", _rainbow(Color(0.55, 0.55, 0.55)))
+		b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+		b.add_theme_constant_override("outline_size", 5)
+	return b
+
+
+# ---- Game flow ----
+
+func _show_setup() -> void:
+	game_id += 1  # stops any bot loop still running
+	busy = false
+	var box := _open_overlay()
+	box.custom_minimum_size = Vector2(640, 0)
+	var title := Label.new()
+	title.text = "New York Rails"
+	title.add_theme_font_size_override("font_size", 24)
+	box.add_child(title)
+	var best := HighScore.best()
+	if not best.is_empty():
+		box.add_child(_section("Best score: %d  (against %d bot%s)" % [best.score, best.bots, "" if best.bots == 1 else "s"]))
+
+	box.add_child(_section("Your name"))
+	var name_edit := LineEdit.new()
+	name_edit.placeholder_text = "You"
+	name_edit.max_length = NAME_LENGTH
+	name_edit.text = setup_name if setup_name != "" else HighScore.saved_name()
+	name_edit.text_changed.connect(func(t: String) -> void: setup_name = t.strip_edges())
+	setup_name = name_edit.text.strip_edges()
+	box.add_child(name_edit)
+
+	box.add_child(_section("Your color"))
+	var color_row := HBoxContainer.new()
+	color_row.add_theme_constant_override("separation", 10)
+	var swatches: Array[Button] = []
+	var previews: Array[StylePreview] = []
+	for c in MapView.PLAYER_COLORS.size():
+		var b := Button.new()
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(64, 48)
+		for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+			var sb := _box(MapView.PLAYER_COLORS[c])
+			if state.contains("pressed"):
+				sb.set_border_width_all(5)
+				sb.border_color = Color.WHITE
+			b.add_theme_stylebox_override(state, sb)
+		b.pressed.connect(func():
+			setup_color = c
+			for k in swatches.size():
+				swatches[k].button_pressed = k == c
+			for pv in previews:
+				pv.queue_redraw())
+		swatches.append(b)
+		color_row.add_child(b)
+	swatches[setup_color].button_pressed = true
+	box.add_child(color_row)
+
+	box.add_child(_section("Train style"))
+	var style_row := HBoxContainer.new()
+	style_row.add_theme_constant_override("separation", 8)
+	var style_buttons: Array[Button] = []
+	for st in ClaimArt.STYLES.size():
+		var b := Button.new()
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(112, 92)
+		b.tooltip_text = ClaimArt.STYLES[st]
+		var preview := StylePreview.new()
+		preview.style = st
+		preview.owner_main = self
+		previews.append(preview)
+		b.add_child(preview)
+		preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.pressed.connect(func():
+			setup_style = st
+			for k in style_buttons.size():
+				style_buttons[k].button_pressed = k == st)
+		style_buttons.append(b)
+		style_row.add_child(b)
+	style_buttons[setup_style].button_pressed = true
+	box.add_child(style_row)
+
+	box.add_child(_section("How many computer opponents?"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	for n in range(1, MAX_BOTS + 1):
+		var b := Button.new()
+		b.text = "%d" % n
+		b.custom_minimum_size = Vector2(90, 70)
+		b.add_theme_font_size_override("font_size", 28)
+		b.pressed.connect(_start_game.bind(n))
+		row.add_child(b)
+	box.add_child(row)
+	var board_button := Button.new()
+	board_button.text = "Leaderboard"
+	board_button.pressed.connect(_show_leaderboard)
+	box.add_child(board_button)
+	var quit_button := Button.new()
+	quit_button.text = "Quit"
+	quit_button.pressed.connect(get_tree().quit)
+	box.add_child(quit_button)
+
+
+# Mid-game, a stray click shouldn't throw the game away, so ask first.
+func _confirm_quit() -> void:
+	if overlay != null:
+		return
+	var box := _open_overlay()
+	var title := Label.new()
+	title.text = "Quit New York Rails?"
+	title.add_theme_font_size_override("font_size", 22)
+	box.add_child(title)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var yes := Button.new()
+	yes.text = "Quit"
+	yes.custom_minimum_size = Vector2(140, 48)
+	yes.pressed.connect(get_tree().quit)
+	row.add_child(yes)
+	var no := Button.new()
+	no.text = "Keep playing"
+	no.custom_minimum_size = Vector2(140, 48)
+	no.pressed.connect(_close_overlay)
+	row.add_child(no)
+	box.add_child(row)
+
+
+func _section(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.modulate = Color(1, 1, 1, 0.75)
+	return l
+
+
+func _start_game(bots: int) -> void:
+	_close_overlay()
+	game_started_msec = Time.get_ticks_msec()
+	var human := setup_name if setup_name != "" else "You"
+	HighScore.save_name(setup_name)
+	var names := [human]
+	for bot_name in BOT_NAMES:  # skip bots whose initial would look like yours on the map
+		if names.size() > bots:
+			break
+		if bot_name.left(1).to_upper() != human.left(1).to_upper():
+			names.append(bot_name)
+	game_id += 1
+	map_view.reset_view()
+	map_view.claim_style = setup_style
+	var colors: Array = [MapView.PLAYER_COLORS[setup_color]]  # bots take the remaining colors in order
+	for c in MapView.PLAYER_COLORS.size():
+		if c != setup_color:
+			colors.append(MapView.PLAYER_COLORS[c])
+	map_view.player_colors = colors
+	g = GameState.new(names, randi())
+	map_view.g = g
+	busy = false
+	_advance()
+
+
+func _warn(msg: String) -> void:
+	toast_label.text = msg
+	toast.visible = true
+	toast.modulate.a = 1.0
+	if toast_tween != null:
+		toast_tween.kill()
+	toast_tween = create_tween()
+	toast_tween.tween_interval(1.4)
+	toast_tween.tween_property(toast, "modulate:a", 0.0, 0.5)
+	toast_tween.tween_callback(toast.hide)
+
+
+# Runs bot turns until the human needs to act (or the game ends).
+func _advance() -> void:
+	if busy:
+		return
+	busy = true
+	var my_game := game_id
+	while true:
+		_refresh()
+		if g.phase == "over":
+			_show_game_over()
+			break
+		if g.current == HUMAN:
+			if not g.pending_tickets.is_empty():
+				_show_ticket_dialog()
+			break
+		await get_tree().create_timer(0.15 if g.phase == "setup" else 0.8).timeout
+		if my_game != game_id:
+			return
+		var before := g.claimed.keys()
+		Bot.take_turn(g)
+		for ri in g.claimed:
+			if not before.has(ri):
+				map_view.flash(ri)
+	busy = false
+
+
+func _can_act() -> bool:
+	return not busy and g.phase == "play" and g.current == HUMAN and g.pending_tickets.is_empty()
+
+
+func _on_route_clicked(i: int) -> void:
+	if not _can_act():
+		return
+	var opts := g.claim_options(i)
+	var r: Dictionary = MapData.ROUTES[i]
+	if opts.is_empty():
+		_warn("%s – %s: %s" % [r.a, r.b, g.can_claim(i, r.color if r.color != "gray" else "red")])
+		return
+	if r.color == "gray" and opts.size() > 1:  # gray routes: you pick which color to pay with
+		_choose_color(i, opts)
+		return
+	_claim_with(i, opts[0])
+
+
+func _claim_with(i: int, color: String) -> void:
+	var wilds := g.wilds_needed(i, color)
+	if wilds > 0:
+		_confirm_wild(i, color, wilds)
+		return
+	g.claim_route(i, color)
+	_advance()
+
+
+# Gray routes accept any single color, so the player chooses which cards to spend.
+func _choose_color(route_index: int, opts: Array) -> void:
+	if overlay != null:
+		return
+	var r: Dictionary = MapData.ROUTES[route_index]
+	var box := _open_overlay()
+	var title := Label.new()
+	title.text = "Pay with which color?"
+	title.add_theme_font_size_override("font_size", 22)
+	box.add_child(title)
+	var info := Label.new()
+	info.text = "%s – %s needs %d cards of one color." % [r.a, r.b, r.length]
+	box.add_child(info)
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 8)
+	row.add_theme_constant_override("v_separation", 8)
+	for color in opts:
+		var have: int = g.players[HUMAN].hand.get(color, 0)
+		var wilds := g.wilds_needed(route_index, color)
+		var b := _card_button(color, "%d" % mini(have, r.length) + ("\n+%d ★" % wilds if wilds > 0 else ""))
+		b.custom_minimum_size = Vector2(72, 84)
+		b.pressed.connect(func() -> void:
+			_close_overlay()
+			_claim_with(route_index, color))
+		row.add_child(b)
+	box.add_child(row)
+	var hint := Label.new()
+	hint.text = "★ marks wild cards the build would also use."
+	hint.modulate = Color(1, 1, 1, 0.7)
+	box.add_child(hint)
+	var cancel := Button.new()
+	cancel.text = "Cancel"
+	cancel.pressed.connect(_close_overlay)
+	box.add_child(cancel)
+
+
+# Asks before a claim spends wild cards, which are the most valuable cards in the hand.
+func _confirm_wild(route_index: int, color: String, wilds: int) -> void:
+	if overlay != null:
+		return
+	var r: Dictionary = MapData.ROUTES[route_index]
+	var box := _open_overlay()
+	var title := Label.new()
+	title.text = "Use %d wild card%s?" % [wilds, "" if wilds == 1 else "s"]
+	title.add_theme_font_size_override("font_size", 22)
+	box.add_child(title)
+	var info := Label.new()
+	info.text = "%s – %s (%d trains) will use %d %s card%s and %d wild.\nYou have %d wild in hand." % [
+		r.a, r.b, r.length, r.length - wilds, color, "" if r.length - wilds == 1 else "s", wilds,
+		g.players[HUMAN].hand.get(GameState.WILD, 0)]
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(info)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var build := Button.new()
+	build.text = "Build it"
+	build.custom_minimum_size = Vector2(140, 48)
+	build.pressed.connect(func() -> void:
+		_close_overlay()
+		if g.claim_route(route_index, color) == "":
+			_advance())
+	row.add_child(build)
+	var cancel := Button.new()
+	cancel.text = "Cancel"
+	cancel.custom_minimum_size = Vector2(140, 48)
+	cancel.pressed.connect(_close_overlay)
+	row.add_child(cancel)
+	box.add_child(row)
+
+
+func _on_face_up(i: int) -> void:
+	if not _can_act():
+		return
+	var card: String = g.face_up[i]
+	var err := g.draw_face_up(i)
+	if err != "":
+		_warn(err)
+		return
+	_advance()
+
+
+func _on_deck() -> void:
+	if not _can_act():
+		return
+	var err := g.draw_face_down()
+	if err != "":
+		_warn(err)
+		return
+	_advance()
+
+
+func _on_tickets() -> void:
+	if not _can_act():
+		return
+	var err := g.draw_tickets()
+	if err != "":
+		_warn(err)
+		return
+	_refresh()
+	_show_ticket_dialog()
+
+
+# ---- Refresh ----
+
+func _refresh() -> void:
+	for c in score_box.get_children():
+		score_box.remove_child(c)
+		c.queue_free()
+	for i in g.players.size():
+		var chip := PlayerChip.new()
+		chip.color = map_view.player_colors[i]
+		chip.initial = g.players[i].name.left(1)
+		chip.player_name = g.players[i].name
+		chip.max_trains = GameState.START_TRAINS
+		chip.trains = g.players[i].trains
+		chip.cards = g.hand_size(i)
+		chip.tickets = g.players[i].tickets.size()
+		chip.score = g.players[i].score
+		chip.active = i == g.current and g.phase != "over"
+		score_box.add_child(chip)
+	map_view.offset_top = top_frame.get_combined_minimum_size().y + 14.0
+
+	for c in ticket_row.get_children():
+		ticket_row.remove_child(c)
+		c.queue_free()
+	var mine_tickets := []
+	for k in g.players[HUMAN].tickets.size():
+		var tk: Dictionary = g.players[HUMAN].tickets[k]
+		var col: Color = MapView.TICKET_COLORS[k % MapView.TICKET_COLORS.size()]
+		var done := g.is_connected_by(HUMAN, tk.a, tk.b)
+		mine_tickets.append({"a": tk.a, "b": tk.b, "points": tk.points, "color": col, "done": done})
+		var tchip := TicketChip.new()
+		tchip.color = col
+		tchip.points = tk.points
+		tchip.done = done
+		tchip.tooltip_text = "%s → %s  (click to show/hide on the map)" % [tk.a, tk.b]
+		var tkey := MapView.ticket_key(tk)
+		tchip.set_shown(not map_view.hidden_tickets.has(tkey))
+		tchip.clicked.connect(func():
+			map_view.toggle_ticket(tkey)
+			tchip.set_shown(not map_view.hidden_tickets.has(tkey)))
+		ticket_row.add_child(tchip)
+	map_view.tickets = mine_tickets
+
+	var mine := g.phase == "play" and g.current == HUMAN
+	map_view.turn_color = Color.TRANSPARENT if g.phase == "over" else map_view.player_colors[g.current]
+	var fsb := _panel_style(Color(0.1, 0.14, 0.19, 0.92))
+	fsb.border_color = map_view.player_colors[HUMAN] if mine else Color(1, 1, 1, 0.08)
+	fsb.set_border_width_all(4 if mine else 1)
+	bar_frame.add_theme_stylebox_override("panel", fsb)
+
+	map_view.queue_redraw()
+	_rebuild_bar()
+
+
+func _rebuild_bar() -> void:
+	for c in bar.get_children():
+		if c == ticket_row:
+			continue
+		bar.remove_child(c)
+		c.queue_free()
+	var live := g.phase == "play" and g.current == HUMAN and g.pending_tickets.is_empty()
+
+	var market := VBoxContainer.new()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	for i in g.face_up.size():
+		var card: String = g.face_up[i]
+		var b := _card_button(card if card != "" else "gray", "★" if card == GameState.WILD else "")
+		b.disabled = not live or card == ""
+		b.pressed.connect(_on_face_up.bind(i))
+		row.add_child(b)
+	var deck := _card_button("gray", "DECK\n%d" % (g.train_deck.size() + g.discard.size()))
+	deck.disabled = not live
+	deck.pressed.connect(_on_deck)
+	row.add_child(deck)
+	var tb := Button.new()
+	tb.text = "TICKETS\n%d" % g.ticket_deck.size()
+	tb.custom_minimum_size = Vector2(100, 84)
+	tb.disabled = not live or g.draws_this_turn > 0 or g.ticket_deck.is_empty()
+	tb.pressed.connect(_on_tickets)
+	row.add_child(tb)
+	# Two pips show draws taken this turn. They always take their space (just invisible off-turn)
+	# so the bar never changes width when the turn passes.
+	var pips := Label.new()
+	var taken := mini(g.draws_this_turn, 2) if live else 0
+	pips.text = "●".repeat(taken) + "○".repeat(2 - taken)
+	pips.custom_minimum_size = Vector2(52, 84)
+	pips.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pips.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pips.add_theme_font_size_override("font_size", 22)
+	pips.add_theme_color_override("font_color", map_view.player_colors[HUMAN])
+	pips.modulate.a = 1.0 if live else 0.0
+	row.add_child(pips)
+	market.add_child(row)
+	bar.add_child(market)
+
+	var hand := VBoxContainer.new()
+	var hrow := HBoxContainer.new()
+	hrow.add_theme_constant_override("separation", 4)
+	for card in MapData.COLORS + [GameState.WILD]:
+		var n: int = g.players[HUMAN].hand.get(card, 0)
+		var pc := PanelContainer.new()
+		pc.custom_minimum_size = Vector2(60, 84)
+		pc.add_theme_stylebox_override("panel", _rainbow() if card == GameState.WILD else _box(MapView.CARD_COLORS[card]))
+		pc.modulate.a = 1.0 if n > 0 else 0.35
+		var l := Label.new()
+		l.text = "★\n%d" % n if card == GameState.WILD else "%d" % n
+		l.add_theme_font_size_override("font_size", 22)
+		if card == GameState.WILD:
+			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+			l.add_theme_constant_override("outline_size", 5)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.add_theme_color_override("font_color", _text_color(card))
+		pc.add_child(l)
+		hrow.add_child(pc)
+	hand.add_child(hrow)
+	bar.add_child(hand)
+
+	# The map ends where the bottom strip begins, so the strip never covers it.
+	# It only ever grows, so the map doesn't jump when the bar's height wobbles.
+	bar_height = maxf(bar_height, bar_frame.get_combined_minimum_size().y)
+	map_view.offset_bottom = -(bar_height + 12.0)
+
+
+# ---- Overlays ----
+
+func _open_overlay() -> VBoxContainer:
+	_close_overlay()
+	overlay = Control.new()
+	add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.65)
+	overlay.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := PanelContainer.new()
+	center.add_child(panel)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 18)
+	panel.add_child(margin)
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(440, 0)
+	box.add_theme_constant_override("separation", 10)
+	margin.add_child(box)
+	return box
+
+
+func _close_overlay() -> void:
+	if map_view != null and not map_view.preview.is_empty():
+		map_view.preview = []
+		map_view.queue_redraw()
+	if overlay != null:
+		overlay.queue_free()
+		overlay = null
+
+
+func _show_ticket_dialog() -> void:
+	if overlay != null:
+		return
+	# A strip over the bottom bar, not a centered popup, so the map stays visible while you choose:
+	# each ticket you check is drawn on the map straight away.
+	overlay = Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := PanelContainer.new()
+	overlay.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel.offset_left = 8
+	panel.offset_right = -8
+	panel.offset_bottom = -6
+	panel.custom_minimum_size.y = bar_frame.size.y
+	panel.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.98)))
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 10)
+	panel.add_child(margin)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	margin.add_child(row)
+	var title := Label.new()
+	title.text = "Choose tickets\nkeep at least %d\nchecked ones show on the map" % g.min_keep
+	row.add_child(title)
+
+	var confirm := Button.new()
+	confirm.text = "Keep\nselected"
+	confirm.custom_minimum_size = Vector2(120, 0)
+	var boxes: Array = []
+	var frames: Array = []
+	var update := func() -> void:
+		var n := 0
+		var shown: Array = []
+		var existing: int = g.players[HUMAN].tickets.size()  # kept tickets color first, like the chips
+		for i in boxes.size():
+			var on: bool = boxes[i].button_pressed
+			var col: Color = MapView.TICKET_COLORS[(existing + n) % MapView.TICKET_COLORS.size()]
+			var sb := _box(Color(col, 0.18 if on else 0.0))
+			sb.border_color = col if on else Color(1, 1, 1, 0.25)
+			frames[i].add_theme_stylebox_override("panel", sb)
+			if on:
+				n += 1
+				var tk: Dictionary = g.pending_tickets[i]
+				shown.append({"a": tk.a, "b": tk.b, "points": tk.points, "color": col, "done": false})
+		confirm.disabled = n < g.min_keep
+		map_view.preview = shown
+		map_view.queue_redraw()
+	for tk in g.pending_tickets:
+		var frame := PanelContainer.new()
+		frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var cb := CheckBox.new()
+		cb.text = "%s → %s\n%d pts" % [tk.a, tk.b, tk.points]
+		cb.button_pressed = true
+		cb.toggled.connect(func(_on: bool) -> void: update.call())
+		frame.add_child(cb)
+		boxes.append(cb)
+		frames.append(frame)
+		row.add_child(frame)
+	confirm.pressed.connect(func() -> void:
+		var idx: Array = []
+		for i in boxes.size():
+			if boxes[i].button_pressed:
+				idx.append(i)
+		var err := g.keep_tickets(idx)
+		if err != "":
+			_warn(err)
+			return
+		_close_overlay()
+		busy = false
+		_advance())
+	row.add_child(confirm)
+	update.call()
+
+
+func _show_game_over() -> void:
+	var scores := g.final_scores()
+	scores.sort_custom(func(a, b): return a.total > b.total)
+	var box := _open_overlay()
+	var title := Label.new()
+	if scores[0].player == HUMAN:  # "You" takes a different verb than a bot's name does
+		title.text = "Game over — You win!"
+	else:
+		title.text = "Game over — %s wins!" % g.players[scores[0].player].name
+	box.add_child(title)
+	var mine: int = scores.filter(func(sc): return sc.player == HUMAN)[0].total
+	var opponents: Array = []
+	for i in g.players.size():
+		if i != HUMAN:
+			opponents.append(g.players[i].name)
+	var place := HighScore.submit(mine, opponents.size(), g.players[HUMAN].name, opponents, (Time.get_ticks_msec() - game_started_msec) / 1000)
+	var best_label := Label.new()
+	if place == 1:
+		best_label.text = "New high score: %d!" % mine
+	elif place > 1:
+		best_label.text = "%d pts — #%d on the leaderboard" % [mine, place]
+	else:
+		best_label.text = "Your score: %d   ·   best: %d" % [mine, HighScore.best().score]
+	best_label.add_theme_color_override("font_color", Color("ffd400") if place > 0 else Color(1, 1, 1, 0.75))
+	box.add_child(best_label)
+	var rank := 1
+	for s in scores:
+		var l := Label.new()
+		l.text = "%d. %s — %d pts   (routes %d, tickets %+d [%d/%d done], longest +%d [%d])" % [
+			rank, g.players[s.player].name, s.total, s.routes, s.tickets, s.done,
+			g.players[s.player].tickets.size(), s.longest, s.longest_len]
+		box.add_child(l)
+		rank += 1
+	var again := Button.new()
+	again.text = "New game"
+	again.pressed.connect(_show_setup)
+	box.add_child(again)
+	var board_button := Button.new()
+	board_button.text = "Leaderboard"
+	board_button.pressed.connect(_show_leaderboard)
+	box.add_child(board_button)
+	var quit_button := Button.new()
+	quit_button.text = "Quit"
+	quit_button.pressed.connect(get_tree().quit)
+	box.add_child(quit_button)
+
+
+func _show_leaderboard() -> void:
+	var box := _open_overlay()
+	box.custom_minimum_size = Vector2(640, 0)
+	var title := Label.new()
+	title.text = "Leaderboard"
+	title.add_theme_font_size_override("font_size", 24)
+	box.add_child(title)
+	var board := HighScore.top()
+	if board.is_empty():
+		box.add_child(_section("No finished games yet."))
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 6)
+	for heading in ["#", "Player", "Score", "Played against", "Time", "Date"]:
+		var h := Label.new()
+		h.text = heading
+		h.modulate = Color(1, 1, 1, 0.6)
+		grid.add_child(h)
+	for i in board.size():
+		var e: Dictionary = board[i]
+		var vs: String
+		if e.get("opponents", []).is_empty():  # entries saved before opponent names were kept
+			vs = "%d bot%s" % [e.bots, "" if e.bots == 1 else "s"]
+		else:
+			vs = ", ".join(e.opponents)
+		for cell in ["%d" % (i + 1), e.get("name", "") if e.get("name", "") != "" else "You", "%d" % e.score, vs, HighScore.format_time(e.seconds) if e.has("seconds") else "—", e.get("date", "")]:
+			var l := Label.new()
+			l.text = cell
+			grid.add_child(l)
+	box.add_child(grid)
+	box.add_child(_section("Time played:   last 24 hours %s   ·   7 days %s   ·   30 days %s" % [
+		HighScore.format_time(HighScore.played_within(1)), HighScore.format_time(HighScore.played_within(7)),
+		HighScore.format_time(HighScore.played_within(30))]))
+	var back := Button.new()
+	back.text = "Back"
+	back.pressed.connect(_show_setup)
+	box.add_child(back)

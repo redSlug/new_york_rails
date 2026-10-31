@@ -1,0 +1,226 @@
+extends SceneTree
+
+var failures := 0
+
+
+func check(cond: bool, msg: String) -> void:
+	if not cond:
+		failures += 1
+		print("FAIL: ", msg)
+
+
+func route(a: String, b: String) -> int:
+	for i in MapData.ROUTES.size():
+		var r: Dictionary = MapData.ROUTES[i]
+		if (r.a == a and r.b == b) or (r.a == b and r.b == a):
+			return i
+	return -1
+
+
+func length_of(a: String, b: String) -> int:
+	return MapData.ROUTES[route(a, b)].length
+
+
+# Gives the current player exactly enough cards, then claims.
+func claim_for(g: GameState, a: String, b: String, hand_color: String = "") -> String:
+	var ri := route(a, b)
+	var r: Dictionary = MapData.ROUTES[ri]
+	var color: String = r.color if r.color != "gray" else "red"
+	g.players[g.current].hand = {(hand_color if hand_color != "" else color): r.length}
+	return g.claim_route(ri, color)
+
+
+func play_state(n: int = 2) -> GameState:
+	var names := []
+	for i in n:
+		names.append("P%d" % i)
+	var g := GameState.new(names, 1)
+	g.phase = "play"
+	g.pending_tickets = []
+	g.current = 0
+	return g
+
+
+func _init() -> void:
+	# Map sanity
+	var total := 0
+	for r in MapData.ROUTES:
+		check(MapData.CITIES.has(r.a) and MapData.CITIES.has(r.b), "route cities exist")
+		check(r.length >= 1 and r.length <= 6, "route length in range")
+		total += r.length
+	print("cities: ", MapData.CITIES.size(), "  routes: ", MapData.ROUTES.size(), "  total length: ", total)
+	# Readability: cities spaced apart, routes never cross, touch, or run alongside each other
+	var names: Array = MapData.CITIES.keys()
+	var min_space := INF
+	for i in names.size():
+		for j in range(i + 1, names.size()):
+			min_space = minf(min_space, MapData.CITIES[names[i]].distance_to(MapData.CITIES[names[j]]))
+	check(min_space >= 48.0, "cities at least 48px apart (closest: %d)" % min_space)
+	for i in MapData.ROUTES.size():
+		for j in range(i + 1, MapData.ROUTES.size()):
+			var x: Dictionary = MapData.ROUTES[i]
+			var y: Dictionary = MapData.ROUTES[j]
+			var pa: Vector2 = MapData.CITIES[x.a]
+			var pb: Vector2 = MapData.CITIES[x.b]
+			var qa: Vector2 = MapData.CITIES[y.a]
+			var qb: Vector2 = MapData.CITIES[y.b]
+			var shared := [x.a, x.b].filter(func(n): return n == y.a or n == y.b)
+			if shared.is_empty():
+				check(Geometry2D.segment_intersects_segment(pa, pb, qa, qb) == null, "%s-%s crosses %s-%s" % [x.a, x.b, y.a, y.b])
+				check(MapData.segment_gap(pa, pb, qa, qb) >= MapData.MIN_GAP, "%s-%s too close to %s-%s" % [x.a, x.b, y.a, y.b])
+			else:
+				var sp: Vector2 = MapData.CITIES[shared[0]]
+				var d1: Vector2 = (pb if shared[0] == x.a else pa) - sp
+				var d2: Vector2 = (qb if shared[0] == y.a else qa) - sp
+				check(absf(d1.angle_to(d2)) >= 0.6, "%s-%s overlaps %s-%s at %s" % [x.a, x.b, y.a, y.b, shared[0]])
+	var g0 := GameState.new(["A", "B", "C", "D", "E"], 1)
+	for c in MapData.CITIES:
+		check(g0.plan_path(-1, "Midtown", c).cost >= 0, "%s reachable" % c)
+	for t in MapData.TICKETS:
+		check(MapData.CITIES.has(t[0]) and MapData.CITIES.has(t[1]), "ticket cities exist")
+	check(g0.ticket_deck.size() + g0.pending_tickets.size() >= 12, "enough tickets survive the length filter")
+
+	# Setup phase deals tickets in order
+	check(g0.phase == "setup" and g0.pending_tickets.size() == 3 and g0.min_keep == 2, "setup offers 3, keep 2")
+	check(g0.keep_tickets([0]) != "", "must keep two at start")
+	check(g0.keep_tickets([0, 1]) == "" and g0.current == 1, "keep advances setup")
+	for i in 4:
+		g0.keep_tickets([0, 1, 2])
+	check(g0.phase == "play" and g0.current == 0, "setup ends in play")
+	check(g0.players[4].tickets.size() == 3, "all tickets kept")
+
+	# Claiming and scoring: two routes that share a city
+	var r1: Dictionary = MapData.ROUTES[0]
+	var r2: Dictionary = {}
+	for r in MapData.ROUTES:
+		if r != r1 and (r.a == r1.a or r.a == r1.b or r.b == r1.a or r.b == r1.b):
+			r2 = r
+			break
+	var shared: String = r1.a if (r1.a == r2.a or r1.a == r2.b) else r1.b
+	var end1: String = r1.b if shared == r1.a else r1.a
+	var end2: String = r2.b if shared == r2.a else r2.a
+	var g := play_state()
+	check(claim_for(g, r1.a, r1.b) == "", "claim route")
+	check(g.players[0].score == MapData.ROUTE_POINTS[r1.length] and g.current == 1, "scored and turn advanced")
+	g.current = 0
+	check(claim_for(g, r1.a, r1.b) == "already claimed", "no double claim")
+	check(claim_for(g, r2.a, r2.b) == "", "claim second route")
+	check(g.players[0].trains == GameState.START_TRAINS - r1.length - r2.length, "trains deducted")
+	g.players[0].tickets = [{"a": end1, "b": end2, "points": 5}]
+	check(g.is_connected_by(0, end1, end2), "ticket connected via claimed routes")
+	check(not g.is_connected_by(0, end1, "Far Rockaway") or end2 == "Far Rockaway", "not connected")
+	check(g.longest_path(0) == r1.length + r2.length, "longest path")
+	check(g.plan_path(0, end1, end2).cost == 0, "own routes are free in plan_path")
+
+	# Wilds substitute
+	var r3: Dictionary = {}
+	for r in MapData.ROUTES:
+		if r != r1 and r != r2:
+			r3 = r
+			break
+	g.current = 1
+	check(claim_for(g, r3.a, r3.b, "wild") == "", "wilds substitute")
+	check(g.players[1].hand["wild"] == 0, "wilds spent")
+	g.current = 1
+	var saved_hand: Dictionary = g.players[1].hand.duplicate()
+	var ri3: int = MapData.ROUTES.find(r3)
+	g.players[1].hand = {"red": 1, "blue": 0, "wild": 3}
+	check(g.wilds_needed(ri3, "red") == r3.length - 1, "wilds_needed counts only the shortfall")
+	g.players[1].hand = {"red": 9, "wild": 3}
+	check(g.wilds_needed(ri3, "red") == 0, "no wilds needed with enough colored cards")
+	g.players[1].hand = saved_hand
+	g.current = 1
+	g.players[1].hand = {}
+	var r4: Dictionary = MapData.ROUTES[MapData.ROUTES.size() - 1]
+	check(g.claim_route(MapData.ROUTES.size() - 1, "red") != "", "reject empty hand")
+
+	# Drawing rules
+	g = play_state()
+	g.face_up[0] = "wild"
+	check(g.draw_face_down() == "" and g.current == 0, "first draw keeps turn")
+	check(g.draw_face_up(0) != "", "face-up wild not allowed as second draw")
+	check(g.claim_route(0, "red") != "", "cannot claim after drawing")
+	check(g.draw_face_down() == "" and g.current == 1, "second draw ends turn")
+	g.face_up[2] = "wild"
+	check(g.draw_face_up(2) == "" and g.current == 0, "face-up wild is the whole turn")
+
+	# Ticket draw mid-game
+	g = play_state()
+	var before := g.ticket_deck.size()
+	check(g.draw_tickets() == "" and g.pending_tickets.size() == 3 and g.min_keep == 1, "draw 3 keep 1")
+	check(g.keep_tickets([]) != "", "must keep one")
+	check(g.keep_tickets([1]) == "" and g.current == 1, "keep ends turn")
+	check(g.ticket_deck.size() == before - 1, "returned tickets go back to the deck")
+
+	# End game trigger: trigger player plus everyone else gets a last turn
+	g = play_state(3)
+	g.players[0].trains = 2
+	g.pass_turn()
+	check(g.phase == "play" and g.end_remaining == 3, "end triggered")
+	g.pass_turn()
+	g.pass_turn()
+	check(g.phase == "play", "still going")
+	g.pass_turn()
+	check(g.phase == "over", "game over after final round")
+
+	# Bots can finish full games
+	var total_turns := 0
+	var done_tickets := 0
+	var all_tickets := 0
+	for seed_value in 30:
+		var gs := GameState.new(["A", "B", "C", "D", "E"], seed_value)
+		var guard := 0
+		while gs.phase != "over" and guard < 2000:
+			Bot.take_turn(gs)
+			guard += 1
+		check(gs.phase == "over", "bot game %d finished" % seed_value)
+		total_turns += gs.turn_count
+		var scores := gs.final_scores()
+		check(scores.size() == 5, "scores for all players")
+		for s in scores:
+			done_tickets += s.done
+			all_tickets += gs.players[s.player].tickets.size()
+	print("avg turns per bot game: ", total_turns / 30, "  tickets completed: ", done_tickets, "/", all_tickets)
+
+	# High score file (written to a throwaway path, never the real one)
+	HighScore.path = "user://test_highscore.cfg"
+	DirAccess.remove_absolute(HighScore.path)
+	check(HighScore.best().is_empty(), "no high score before any game")
+	check(HighScore.submit(40, 2, "Sam") == 1, "first score is a record")
+	check(HighScore.best().score == 40 and HighScore.best().bots == 2, "record is stored")
+	check(HighScore.best().name == "Sam", "name is stored")
+	check(HighScore.submit(40, 3, "Kim", ["Ada", "Bo", "Cy"]) == 2, "a tie ranks below the earlier finish")
+	check(HighScore.top()[1].opponents == ["Ada", "Bo", "Cy"], "opponent names are stored")
+	check(HighScore.submit(25, 1, "Lou") == 3, "a lower score takes the next place")
+	check(HighScore.best().score == 40 and HighScore.best().name == "Sam", "record survives lower scores")
+	check(HighScore.submit(55, 4, "Ana") == 1 and HighScore.best().name == "Ana", "a higher score takes first place")
+	check(HighScore.top().size() == 4, "board lists every finish")
+	for i in 12:
+		HighScore.submit(100 + i, 1, "p%d" % i)
+	check(HighScore.top().size() == HighScore.MAX_ENTRIES, "board is capped at the top 10")
+	check(HighScore.submit(1, 1) == 0, "a score below the top 10 is not recorded")
+	HighScore.save_name("Zed")
+	check(HighScore.saved_name() == "Zed" and HighScore.top().size() == HighScore.MAX_ENTRIES, "saving the name keeps the board")
+	DirAccess.remove_absolute(HighScore.path)
+	HighScore.submit(10, 1, "T", [], 90)
+	HighScore.submit(5, 1, "U", [], 30)
+	check(HighScore.total_seconds() == 120 and HighScore.top()[0].seconds == 90, "game time is stored and totalled")
+	for i in 12:
+		HighScore.submit(100 + i, 1, "p", [], 10)
+	HighScore.submit(1, 1, "low", [], 7)
+	check(HighScore.total_seconds() == 120 + 120 + 7, "time counts even when the score misses the board")
+	var d := HighScore.DAY
+	DirAccess.remove_absolute(HighScore.path)
+	HighScore.submit(1, 1, "a", [], 100, 100 * d)
+	HighScore.submit(2, 1, "b", [], 10, 110 * d - 100)
+	HighScore.submit(3, 1, "c", [], 1, 120 * d)
+	check(HighScore.played_within(1, 120 * d + 10) == 1, "last 24 hours")
+	check(HighScore.played_within(7, 120 * d + 10) == 1 and HighScore.played_within(30, 120 * d + 10) == 111, "7 and 30 day windows")
+	check(HighScore.played_within(30, 160 * d) == 0, "old games age out")
+	HighScore.submit(4, 1, "d", [], 5, 160 * d)
+	check(HighScore.played_within(30, 160 * d + 1) == 5, "log drops games older than 30 days")
+	check(HighScore.format_time(45) == "45s" and HighScore.format_time(450) == "7m 30s" and HighScore.format_time(3900) == "1h 05m", "time formatting")
+	DirAccess.remove_absolute(HighScore.path)
+
+	print("tests done, failures: ", failures)
+	quit(1 if failures > 0 else 0)

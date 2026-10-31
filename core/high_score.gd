@@ -1,0 +1,92 @@
+class_name HighScore
+extends RefCounted
+## The human player's top finishes, kept in Godot's per-user data folder so they survive restarts.
+
+const MAX_ENTRIES := 10
+const DAY := 86400
+const LOG_DAYS := 30
+
+static var path := "user://highscore.cfg"  # tests point this somewhere disposable
+
+
+## Best first: [{"name": String, "score": int, "bots": int, "opponents": Array of bot names, "date": String}, ...]. Empty until a game has been finished.
+static func _load() -> ConfigFile:
+	var cfg := ConfigFile.new()
+	cfg.load(path)  # a missing file just leaves it empty
+	return cfg
+
+
+## The name the player last used, so the start screen can prefill it.
+static func saved_name() -> String:
+	return _load().get_value("player", "name", "")
+
+
+static func save_name(name: String) -> void:
+	var cfg := _load()
+	cfg.set_value("player", "name", name)
+	cfg.save(path)
+
+
+static func top() -> Array:
+	var cfg := _load()
+	if cfg.has_section_key("board", "entries"):
+		return cfg.get_value("board", "entries")
+	if cfg.has_section_key("best", "score"):  # the single record saved before there was a leaderboard
+		return [{"name": "", "score": cfg.get_value("best", "score"), "bots": cfg.get_value("best", "bots", 0), "date": ""}]
+	return []
+
+
+## Seconds spent in all finished games.
+static func total_seconds() -> int:
+	return _load().get_value("stats", "seconds", 0)
+
+
+## Seconds played in games that finished within the last `days` days (at most LOG_DAYS).
+static func played_within(days: int, now: int = 0) -> int:
+	var when := now if now > 0 else int(Time.get_unix_time_from_system())
+	var total := 0
+	for entry in _load().get_value("stats", "log", []):
+		if entry[0] > when - days * DAY:
+			total += entry[1]
+	return total
+
+
+## "1h 05m", "7m 30s", "45s".
+static func format_time(seconds: int) -> String:
+	if seconds >= 3600:
+		return "%dh %02dm" % [seconds / 3600, (seconds % 3600) / 60]
+	if seconds >= 60:
+		return "%dm %02ds" % [seconds / 60, seconds % 60]
+	return "%ds" % seconds
+
+
+## {"score", "bots", "date"} of the best finish, or an empty dictionary.
+static func best() -> Dictionary:
+	var board := top()
+	return {} if board.is_empty() else board[0]
+
+
+## Records a finished game. Returns its place on the board (1 = new record), or 0 if it didn't make the top 10.
+## A tie ranks below the earlier finish with the same score.
+static func submit(score: int, bots: int, name: String = "", opponents: Array = [], seconds: int = 0, now: int = 0) -> int:
+	var cfg := _load()  # keep the saved name
+	cfg.set_value("stats", "seconds", total_seconds() + seconds)  # every finished game counts, even off the board
+	var when := now if now > 0 else int(Time.get_unix_time_from_system())
+	var log: Array = cfg.get_value("stats", "log", [])  # [unix time finished, seconds] per game, kept for LOG_DAYS
+	log = log.filter(func(entry): return entry[0] > when - LOG_DAYS * DAY)
+	log.append([when, seconds])
+	cfg.set_value("stats", "log", log)
+	var board := top()
+	var rank := board.size() + 1
+	for i in board.size():
+		if score > board[i].score:
+			rank = i + 1
+			break
+	if rank > MAX_ENTRIES:
+		cfg.save(path)
+		return 0
+	board.insert(rank - 1, {"name": name, "score": score, "bots": bots, "opponents": opponents, "seconds": seconds, "date": Time.get_date_string_from_system()})
+	board = board.slice(0, MAX_ENTRIES)
+	cfg.set_value("board", "entries", board)
+	cfg.save(path)
+	return rank
