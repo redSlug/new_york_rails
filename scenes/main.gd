@@ -374,10 +374,10 @@ func _show_setup() -> void:
 	game_id += 1  # stops any bot loop still running
 	busy = false
 	var box := _open_overlay()
-	box.custom_minimum_size = Vector2(minf(640.0, last_dp.x - 70.0) if compact else 640.0, 0)
+	box.custom_minimum_size = Vector2(0 if compact else 640.0, 0)  # on a phone the content decides, so nothing gets clipped
 	var title := Label.new()
 	title.text = "New York Rails"
-	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_font_size_override("font_size", 20 if compact else 24)
 	box.add_child(title)
 	var best := HighScore.best()
 	if not best.is_empty():
@@ -388,14 +388,14 @@ func _show_setup() -> void:
 	var right: VBoxContainer = box
 	if compact:
 		var cols := HBoxContainer.new()
-		cols.add_theme_constant_override("separation", 24)
+		cols.add_theme_constant_override("separation", 16)
 		box.add_child(cols)
 		left = VBoxContainer.new()
-		left.add_theme_constant_override("separation", 6)
+		left.add_theme_constant_override("separation", 4)
 		cols.add_child(left)
 		right = VBoxContainer.new()
 		right.add_theme_constant_override("separation", 6)
-		right.custom_minimum_size = Vector2(154, 0)  # as wide as the 2x2 bot buttons, so Leaderboard and Quit do not stick out
+		right.custom_minimum_size = Vector2(142, 0)  # as wide as the 2x2 bot buttons, so Leaderboard and Quit do not stick out
 		cols.add_child(right)
 	left.add_child(_section("Your name"))
 	var name_edit := LineEdit.new()
@@ -414,7 +414,7 @@ func _show_setup() -> void:
 	for c in MapView.PLAYER_COLORS.size():
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(60, 40) if compact else Vector2(64, 48)
+		b.custom_minimum_size = Vector2(50, 32) if compact else Vector2(64, 48)
 		for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 			var sb := _box(MapView.PLAYER_COLORS[c])
 			if state.contains("pressed"):
@@ -439,7 +439,7 @@ func _show_setup() -> void:
 	for st in ClaimArt.STYLES.size():
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(84, 64) if compact else Vector2(112, 92)
+		b.custom_minimum_size = Vector2(66, 50) if compact else Vector2(112, 92)
 		b.tooltip_text = ClaimArt.STYLES[st]
 		var preview := StylePreview.new()
 		preview.style = st
@@ -471,7 +471,7 @@ func _show_setup() -> void:
 	for n in range(1, MAX_BOTS + 1):
 		var b := Button.new()
 		b.text = "%d" % n
-		b.custom_minimum_size = Vector2(72, 56) if compact else Vector2(90, 70)
+		b.custom_minimum_size = Vector2(66, 46) if compact else Vector2(90, 70)
 		b.add_theme_font_size_override("font_size", 28)
 		b.pressed.connect(_start_game.bind(n))
 		row.add_child(b)
@@ -530,6 +530,8 @@ func _on_tap(c: Control, action: Callable) -> void:
 func _section(text: String) -> Label:
 	var l := Label.new()
 	l.text = text
+	if compact:
+		l.add_theme_font_size_override("font_size", 13)
 	l.modulate = Color(1, 1, 1, 0.75)
 	return l
 
@@ -967,15 +969,18 @@ func _open_overlay() -> VBoxContainer:
 		scroll.custom_minimum_size = Vector2(minf(last_dp.x - 16.0, 760.0), last_dp.y - 16.0)
 		center.add_child(scroll)
 		scroll.add_child(panel)
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL  # the dialog spans the screen; its content is centered
 	else:
 		center.add_child(panel)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 18)
+		margin.add_theme_constant_override("margin_" + side, 10 if compact else 18)
 	panel.add_child(margin)
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(minf(440.0, last_dp.x - 70.0) if compact else 440.0, 0)
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 6 if compact else 10)
+	if compact:
+		box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	margin.add_child(box)
 	return box
 
