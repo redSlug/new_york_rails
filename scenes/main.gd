@@ -25,6 +25,8 @@ var setup_color := 0  # index into MapView.PLAYER_COLORS
 var setup_style := 0  # index into ClaimArt.STYLES
 var setup_name := ""  # the human's name; empty plays as "You"
 var compact := false  # phone-sized window: the map fills the screen, controls float at the edges
+var tray_shift := Vector2.ZERO  # how far the player has dragged the tray from its home spot
+var tray_drag := {"down": false}
 var tray_open := false  # the face-up cards panel (compact only)
 var side: VBoxContainer
 var draw_button: Button
@@ -203,6 +205,7 @@ func _build_ui() -> void:
 	tray.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	tray.offset_left = 8
 	tray.offset_right = -(SIDE_W + 16)
+	tray.gui_input.connect(_drag_tray.bind(tray_drag))
 
 	rotate_hint = ColorRect.new()
 	rotate_hint.color = Color("1b2430")
@@ -262,6 +265,8 @@ func _apply_layout() -> void:
 	if dp == last_dp:
 		return
 	var rotated := absf(dp.x - last_dp.x) > 60.0 or (dp.x > dp.y) != (last_dp.x > last_dp.y)
+	if rotated:
+		tray_shift = Vector2.ZERO
 	last_dp = dp
 	var was := compact
 	compact = dp.x < 1000.0
@@ -341,8 +346,7 @@ func _place_map() -> void:
 	bar_frame.offset_left = 8.0 + inset.w
 	bar_frame.offset_right = right
 	bar_frame.offset_bottom = -(6.0 + inset.z)
-	tray.offset_left = 8.0 + inset.w
-	tray.offset_right = right
+	_place_tray()
 	side.offset_left = -(SIDE_W + 8.0) - inset.y
 	side.offset_right = -8.0 - inset.y
 	side.offset_top = 8.0 + inset.x
@@ -1003,6 +1007,23 @@ func _rebuild_bar() -> void:
 
 
 # The face-up cards and the deck, in a tray above the bottom strip. Stays open between your two draws.
+# The tray sits above the bottom bar, plus however far it has been dragged.
+func _place_tray() -> void:
+	tray.offset_left = 8.0 + _inset().w + tray_shift.x
+	tray.offset_right = _frame_right() + tray_shift.x
+	tray.offset_bottom = (-(8.0 + _inset().z) if hide_bottom else -(bar_height + 16.0 + _inset().z)) + tray_shift.y
+
+
+func _drag_tray(ev: InputEvent, state: Dictionary) -> void:
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		state.down = ev.pressed
+	elif ev is InputEventMouseMotion and state.down:
+		var r := tray.get_global_rect()
+		var screen := get_viewport_rect().size
+		tray_shift += Vector2(clampf(ev.relative.x, -r.position.x, screen.x - r.end.x), clampf(ev.relative.y, -r.position.y, screen.y - r.end.y))
+		_place_tray()
+
+
 func _rebuild_tray(live_now := true) -> void:
 	for c in tray.get_children():
 		tray.remove_child(c)
@@ -1011,7 +1032,7 @@ func _rebuild_tray(live_now := true) -> void:
 	tray.visible = compact and tray_open and live
 	if not tray.visible:
 		return
-	tray.offset_bottom = -(8.0 + _inset().z) if hide_bottom else -(bar_height + 16.0 + _inset().z)
+	_place_tray()
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	tray.add_child(row)
@@ -1031,7 +1052,10 @@ func _rebuild_tray(live_now := true) -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
 	var hint := Label.new()
-	hint.text = "draw 2\n(a ★ counts\nas both)"
+	hint.text = "⠿ draw 2\n(a ★ counts\nas both)"
+	hint.mouse_filter = Control.MOUSE_FILTER_STOP  # the tray moves when dragged by its text or empty space
+	hint.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	hint.gui_input.connect(_drag_tray.bind(tray_drag))
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.modulate = Color(1, 1, 1, 0.7)
 	row.add_child(hint)
