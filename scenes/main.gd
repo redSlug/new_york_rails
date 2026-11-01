@@ -1246,6 +1246,11 @@ func _show_leaderboard(in_game := false) -> void:
 	var go_back: Callable = _close_overlay if in_game else _show_setup
 	back.pressed.connect(go_back)
 	box.add_child(back)
+	if _can_quit():
+		var quit := Button.new()
+		quit.text = "Quit"
+		quit.pressed.connect(get_tree().quit)
+		box.add_child(quit)
 	box.add_child(_section("or tap anywhere to go back"))
 	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
 		_on_tap(node, go_back)

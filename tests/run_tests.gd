@@ -197,8 +197,8 @@ func _init() -> void:
 	check(HighScore.top().size() == 4, "board lists every finish")
 	for i in 12:
 		HighScore.submit(100 + i, 1, "p%d" % i)
-	check(HighScore.top().size() == HighScore.MAX_ENTRIES, "board is capped at the top 10")
-	check(HighScore.submit(1, 1) == 0, "a score below the top 10 is not recorded")
+	check(HighScore.top().size() == HighScore.MAX_ENTRIES, "board is capped at the top 5")
+	check(HighScore.submit(1, 1) == 0, "a score below the top 5 is not recorded")
 	HighScore.save_name("Zed")
 	check(HighScore.saved_name() == "Zed" and HighScore.top().size() == HighScore.MAX_ENTRIES, "saving the name keeps the board")
 	DirAccess.remove_absolute(HighScore.path)

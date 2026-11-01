@@ -2,7 +2,7 @@ class_name HighScore
 extends RefCounted
 ## The human player's top finishes, kept in Godot's per-user data folder so they survive restarts.
 
-const MAX_ENTRIES := 10
+const MAX_ENTRIES := 5
 const DAY := 86400
 const LOG_DAYS := 30
 
@@ -30,7 +30,7 @@ static func save_name(name: String) -> void:
 static func top() -> Array:
 	var cfg := _load()
 	if cfg.has_section_key("board", "entries"):
-		return cfg.get_value("board", "entries")
+		return cfg.get_value("board", "entries").slice(0, MAX_ENTRIES)  # boards saved when it held 10 show only the best
 	if cfg.has_section_key("best", "score"):  # the single record saved before there was a leaderboard
 		return [{"name": "", "score": cfg.get_value("best", "score"), "bots": cfg.get_value("best", "bots", 0), "date": ""}]
 	return []
@@ -66,7 +66,7 @@ static func best() -> Dictionary:
 	return {} if board.is_empty() else board[0]
 
 
-## Records a finished game. Returns its place on the board (1 = new record), or 0 if it didn't make the top 10.
+## Records a finished game. Returns its place on the board (1 = new record), or 0 if it didn't make the top 5.
 ## A tie ranks below the earlier finish with the same score.
 static func submit(score: int, bots: int, name: String = "", opponents: Array = [], seconds: int = 0, now: int = 0) -> int:
 	var cfg := _load()  # keep the saved name
