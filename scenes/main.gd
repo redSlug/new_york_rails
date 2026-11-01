@@ -41,6 +41,9 @@ var hide_top := false  # phones: hide the player pills / the card strip / the bu
 var hide_bottom := false
 var hide_side := false
 var side_peek: Button
+var bars_row: HBoxContainer
+var hide_all := false  # the "Hide all" button: bars, buttons and the ticket strip, leaving just the map
+var picker_panel: Control  # the ticket-choice strip while it is open
 var game_id := 0  # bumped on restart so a stale bot loop exits
 
 
@@ -119,7 +122,7 @@ func _build_ui() -> void:
 
 	# Phones: a column of big buttons down the right edge, and a tray for the face-up cards
 	side = VBoxContainer.new()
-	side.add_theme_constant_override("separation", 8)
+	side.add_theme_constant_override("separation", 5)
 	side.visible = false
 	add_child(side)
 	side.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -133,7 +136,7 @@ func _build_ui() -> void:
 	side.add_child(menu)
 	draw_button = Button.new()
 	draw_button.text = "Draw\ncards"
-	draw_button.custom_minimum_size = Vector2(0, 54)
+	draw_button.custom_minimum_size = Vector2(0, 46)
 	draw_button.pressed.connect(func() -> void:
 		tray_open = not tray_open
 		_rebuild_tray())
@@ -141,14 +144,14 @@ func _build_ui() -> void:
 	side.add_child(draw_button)
 	tickets_button = Button.new()
 	tickets_button.text = "Draw\ntickets"
-	tickets_button.custom_minimum_size = Vector2(0, 54)
+	tickets_button.custom_minimum_size = Vector2(0, 46)
 	tickets_button.pressed.connect(_on_tickets)
 	_tint_button(tickets_button, Color("8e24aa"))
 	side.add_child(tickets_button)
 	zoom_grid = GridContainer.new()
 	zoom_grid.columns = 2
 	side.add_child(zoom_grid)
-	var bars_row := HBoxContainer.new()  # three toggles for more map: hide top, hide bottom, hide this column
+	bars_row = HBoxContainer.new()  # three toggles for more map: hide top, hide bottom, hide this column
 	bars_row.add_theme_constant_override("separation", 4)
 	side.add_child(bars_row)
 	for spec in [["▲", "Hide or show the top bar", "top"], ["▼", "Hide or show the bottom bar", "bottom"], ["▶", "Hide these buttons", "side"]]:
@@ -165,11 +168,21 @@ func _build_ui() -> void:
 				_: hide_side = on
 			_place_map())
 		bars_row.add_child(tb)
+	var hide_all_button := Button.new()
+	hide_all_button.text = "Hide all"
+	hide_all_button.tooltip_text = "Hide everything but the map"
+	hide_all_button.custom_minimum_size = Vector2(0, 34)
+	hide_all_button.focus_mode = Control.FOCUS_NONE
+	hide_all_button.pressed.connect(_set_hide_all.bind(true))
+	side.add_child(hide_all_button)
 	side_peek = Button.new()  # what is left of the side column when it is hidden
 	side_peek.text = "◀"
 	side_peek.custom_minimum_size = Vector2(40, 40)
 	side_peek.visible = false
 	side_peek.pressed.connect(func() -> void:
+		if hide_all:
+			_set_hide_all(false)
+			return
 		hide_side = false
 		for b in bars_row.get_children():
 			if b.tooltip_text == "Hide these buttons":
@@ -285,6 +298,19 @@ func _read_insets() -> Vector4:
 	if parts.size() != 4:
 		return Vector4.ZERO
 	return Vector4(float(parts[0]), float(parts[1]), float(parts[2]), float(parts[3]))
+
+
+# Hides or restores every bar at once, including the ticket strip, so the whole map can be studied.
+func _set_hide_all(on: bool) -> void:
+	hide_all = on
+	hide_top = on
+	hide_bottom = on
+	hide_side = on
+	for b in bars_row.get_children():
+		b.set_pressed_no_signal(on)
+	if picker_panel != null and is_instance_valid(picker_panel):
+		picker_panel.visible = not on
+	_place_map()
 
 
 func _inset() -> Vector4:
@@ -1068,6 +1094,7 @@ func _close_overlay() -> void:
 		map_view.preview = []
 		map_view.queue_redraw()
 	dialog_rebuild = Callable()
+	picker_panel = null
 	if overlay != null:
 		overlay.queue_free()
 		overlay = null
@@ -1084,6 +1111,8 @@ func _show_ticket_dialog() -> void:
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
 	overlay.add_child(panel)
+	picker_panel = panel
+	panel.visible = not hide_all
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	panel.offset_left = 8.0 + _inset().w
