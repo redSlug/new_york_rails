@@ -35,6 +35,7 @@ var turn_color := Color.TRANSPARENT  # border color shows whose turn it is
 var hidden_tickets := {}  # ticket key -> true; hidden from the map, toggled from its chip
 var show_tickets := true  # toggled by the Mine button
 var tickets: Array = []  # your tickets: {a, b, points, color, done}
+var focus_preview := false  # while choosing tickets: hide claimed trains and kept tickets, leaving only the ticked ones
 var preview: Array = []  # tickets ticked in the choice dialog, shown before you keep them
 var _all_tickets: Array = []
 var flash_route := -1  # route to pulse after a bot claims it
@@ -164,7 +165,7 @@ func _overlap_area(rect: Rect2, others: Array) -> float:
 
 # Decides where every piece of text goes so nothing overlaps: ticket badges first, then city names.
 func _update_layout(font: Font, radius: float, width: float) -> void:
-	var key := [size, label_scale, zoom, pan, g.claimed.hash() if g != null else 0, tickets.hash(), preview.hash(), show_tickets, claim_style, hidden_tickets.hash()]
+	var key := [size, label_scale, zoom, pan, g.claimed.hash() if g != null else 0, tickets.hash(), preview.hash(), focus_preview, show_tickets, claim_style, hidden_tickets.hash()]
 	if key == _layout_key:
 		return
 	_layout_key = key
@@ -202,7 +203,7 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 
 	for k in _all_tickets.size():
 		var t: Dictionary = _all_tickets[k]
-		if t.done or hidden_tickets.has(ticket_key(t)) or (k < tickets.size() and not show_tickets):
+		if t.done or hidden_tickets.has(ticket_key(t)) or (k < tickets.size() and (focus_preview or not show_tickets)):
 			continue
 		var pa: Vector2 = dots[t.a]
 		var pb: Vector2 = dots[t.b]
@@ -404,7 +405,7 @@ func _draw() -> void:
 		var owner := -1
 		if g != null and g.claimed.has(i):
 			owner = g.claimed[i]
-		if owner >= 0:
+		if owner >= 0 and not focus_preview:
 			_draw_claimed(i, owner, width)
 			continue
 		var outline := Color("ffeb3b") if i == hover else Color(0, 0, 0, 0.85)

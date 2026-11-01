@@ -37,10 +37,6 @@ var rotate_hint: Control
 var last_dp := Vector2.ZERO
 var insets := Vector4.ZERO  # safe-area insets on a phone (notch, home bar), CSS px: top, right, bottom, left
 var dialog_rebuild := Callable()  # redraws the open dialog at the new size after a rotation
-var hide_top := false  # phones: hide the player pills / the card strip / the button column for more map
-var hide_bottom := false
-var hide_side := false
-var side_peek: Button
 var game_id := 0  # bumped on restart so a stale bot loop exits
 
 
@@ -148,39 +144,6 @@ func _build_ui() -> void:
 	zoom_grid = GridContainer.new()
 	zoom_grid.columns = 2
 	side.add_child(zoom_grid)
-	var bars_row := HBoxContainer.new()  # three toggles for more map: hide top, hide bottom, hide this column
-	bars_row.add_theme_constant_override("separation", 4)
-	side.add_child(bars_row)
-	for spec in [["▲", "Hide or show the top bar", "top"], ["▼", "Hide or show the bottom bar", "bottom"], ["▶", "Hide these buttons", "side"]]:
-		var tb := Button.new()
-		tb.text = spec[0]
-		tb.tooltip_text = spec[1]
-		tb.toggle_mode = true
-		tb.custom_minimum_size = Vector2(34, 32)
-		tb.focus_mode = Control.FOCUS_NONE
-		tb.toggled.connect(func(on: bool) -> void:
-			match spec[2]:
-				"top": hide_top = on
-				"bottom": hide_bottom = on
-				_: hide_side = on
-			_place_map())
-		bars_row.add_child(tb)
-	side_peek = Button.new()  # what is left of the side column when it is hidden
-	side_peek.text = "◀"
-	side_peek.custom_minimum_size = Vector2(40, 40)
-	side_peek.visible = false
-	side_peek.pressed.connect(func() -> void:
-		hide_side = false
-		for b in bars_row.get_children():
-			if b.tooltip_text == "Hide these buttons":
-				b.button_pressed = false
-		_place_map())
-	add_child(side_peek)
-	side_peek.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	side_peek.offset_left = -48
-	side_peek.offset_right = -8
-	side_peek.offset_top = 8
-	side_peek.offset_bottom = 48
 
 	tray = PanelContainer.new()
 	tray.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.97)))
@@ -294,19 +257,13 @@ func _inset() -> Vector4:
 # Right edge for the strips along the top and bottom: clear of the button column and the notch.
 func _frame_right() -> float:
 	if compact:
-		return (0.0 if hide_side else -(SIDE_W + 16.0)) - insets.y
+		return -(SIDE_W + 16.0) - insets.y
 	return -8.0
 
 
 # Where the map sits: it gives up space to whichever bars are showing.
 func _place_map() -> void:
-	var top := compact and hide_top
-	var bottom := compact and hide_bottom
-	var side_hidden := compact and hide_side
-	top_frame.visible = not top
-	bar_frame.visible = not bottom
-	side.visible = compact and not side_hidden
-	side_peek.visible = side_hidden
+	side.visible = compact
 	var inset := _inset()
 	var right := _frame_right()
 	top_frame.offset_left = 8.0 + inset.w
@@ -320,14 +277,10 @@ func _place_map() -> void:
 	side.offset_left = -(SIDE_W + 8.0) - inset.y
 	side.offset_right = -8.0 - inset.y
 	side.offset_top = 8.0 + inset.x
-	side_peek.offset_left = -48.0 - inset.y
-	side_peek.offset_right = -8.0 - inset.y
-	side_peek.offset_top = 8.0 + inset.x
-	side_peek.offset_bottom = 48.0 + inset.x
 	map_view.offset_left = inset.w
 	map_view.offset_right = (right + 8.0) if compact else 0.0
-	map_view.offset_top = (inset.x if top else inset.x + top_frame.get_combined_minimum_size().y + 8.0) if compact else top_frame.get_combined_minimum_size().y + 14.0
-	map_view.offset_bottom = -inset.z if bottom else -(bar_height + 12.0 + inset.z)
+	map_view.offset_top = (inset.x + top_frame.get_combined_minimum_size().y + 8.0) if compact else top_frame.get_combined_minimum_size().y + 14.0
+	map_view.offset_bottom = -(bar_height + 12.0 + inset.z)
 	map_view.queue_redraw()
 
 
@@ -985,7 +938,7 @@ func _rebuild_tray(live_now := true) -> void:
 	tray.visible = compact and tray_open and live
 	if not tray.visible:
 		return
-	tray.offset_bottom = -(8.0 + _inset().z) if hide_bottom else -(bar_height + 16.0 + _inset().z)
+	tray.offset_bottom = -(bar_height + 16.0 + _inset().z)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	tray.add_child(row)
@@ -1066,6 +1019,7 @@ func _open_overlay() -> VBoxContainer:
 func _close_overlay() -> void:
 	if map_view != null and not map_view.preview.is_empty():
 		map_view.preview = []
+		map_view.focus_preview = false
 		map_view.queue_redraw()
 	dialog_rebuild = Callable()
 	if overlay != null:
@@ -1142,6 +1096,14 @@ func _show_ticket_dialog() -> void:
 		boxes.append(cb)
 		frames.append(frame)
 		row.add_child(frame)
+	var only := Button.new()  # hide claimed trains and kept tickets so the ticked routes stand out
+	only.text = "Only\nthese"
+	only.toggle_mode = true
+	only.custom_minimum_size = Vector2(64 if compact else 90, 0)
+	only.toggled.connect(func(on: bool) -> void:
+		map_view.focus_preview = on
+		map_view.queue_redraw())
+	row.add_child(only)
 	confirm.pressed.connect(func() -> void:
 		var idx: Array = []
 		for i in boxes.size():
