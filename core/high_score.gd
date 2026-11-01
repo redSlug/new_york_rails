@@ -41,6 +41,15 @@ static func total_seconds() -> int:
 	return _load().get_value("stats", "seconds", 0)
 
 
+## Empties the leaderboard. The name and the time-played totals stay.
+static func clear_board() -> void:
+	var cfg := _load()
+	cfg.set_value("board", "entries", [])
+	if cfg.has_section("best"):  # the single record from before there was a leaderboard
+		cfg.erase_section("best")
+	cfg.save(path)
+
+
 ## Seconds played in games that finished within the last `days` days (at most LOG_DAYS).
 static func played_within(days: int, now: int = 0) -> int:
 	var when := now if now > 0 else int(Time.get_unix_time_from_system())

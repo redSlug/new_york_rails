@@ -374,7 +374,7 @@ func _show_menu() -> void:
 	title.text = "Menu"
 	title.add_theme_font_size_override("font_size", 22)
 	box.add_child(title)
-	for spec in [["Keep playing", _close_overlay], ["Full screen", _toggle_fullscreen], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Quit", _confirm_quit]]:
+	for spec in [["Keep playing", _close_overlay], ["Full screen", _toggle_fullscreen], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["Quit", _confirm_quit]]:
 		if spec[0] == "Quit" and not _can_quit():
 			continue
 		var b := Button.new()
@@ -1235,6 +1235,59 @@ func _show_game_over() -> void:
 		box.add_child(exit_button)
 
 
+func _show_screen_time() -> void:
+	var box := _open_overlay()
+	dialog_rebuild = _show_screen_time
+	var title := Label.new()
+	title.text = "Screen time"
+	title.add_theme_font_size_override("font_size", 24)
+	box.add_child(title)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 8)
+	for spec in [["Last 24 hours", 1], ["Last 7 days", 7], ["Last 30 days", 30]]:
+		var name_label := Label.new()
+		name_label.text = spec[0]
+		grid.add_child(name_label)
+		var time_label := Label.new()
+		time_label.text = HighScore.format_time(HighScore.played_within(spec[1]))
+		grid.add_child(time_label)
+	box.add_child(grid)
+	box.add_child(_section("Finished games only; the game you are playing now counts once it ends."))
+	var back := Button.new()
+	back.text = "Back"
+	back.pressed.connect(_show_menu)
+	box.add_child(back)
+	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
+		_on_tap(node, _show_menu)
+
+
+func _confirm_clear_board(in_game: bool) -> void:
+	var box := _open_overlay()
+	dialog_rebuild = _confirm_clear_board.bind(in_game)
+	var title := Label.new()
+	title.text = "Clear the leaderboard?"
+	title.add_theme_font_size_override("font_size", 22)
+	box.add_child(title)
+	box.add_child(_section("All saved scores are deleted. Your screen time stays."))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var yes := Button.new()
+	yes.text = "Clear"
+	yes.custom_minimum_size = Vector2(140, 48)
+	yes.pressed.connect(func() -> void:
+		HighScore.clear_board()
+		_show_leaderboard(in_game))
+	row.add_child(yes)
+	var no := Button.new()
+	no.text = "Cancel"
+	no.custom_minimum_size = Vector2(140, 48)
+	no.pressed.connect(_show_leaderboard.bind(in_game))
+	row.add_child(no)
+	box.add_child(row)
+
+
 func _show_leaderboard(in_game := false) -> void:
 	var box := _open_overlay()
 	dialog_rebuild = _show_leaderboard.bind(in_game)
@@ -1275,6 +1328,11 @@ func _show_leaderboard(in_game := false) -> void:
 	var go_back: Callable = _close_overlay if in_game else _show_setup
 	back.pressed.connect(go_back)
 	box.add_child(back)
+	if not board.is_empty():
+		var clear := Button.new()
+		clear.text = "Clear leaderboard"
+		clear.pressed.connect(_confirm_clear_board.bind(in_game))
+		box.add_child(clear)
 	if _can_quit():
 		var quit := Button.new()
 		quit.text = "Quit"
