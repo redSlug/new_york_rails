@@ -316,6 +316,8 @@ func _set_hide_all(on: bool) -> void:
 	if picker_panel != null and is_instance_valid(picker_panel):
 		picker_panel.visible = not on
 	_place_map()
+	await get_tree().process_frame  # the map has its new size by now, so fit it to the space
+	map_view.reset_view()
 
 
 func _inset() -> Vector4:
