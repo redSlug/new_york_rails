@@ -1278,10 +1278,6 @@ func _show_game_over() -> void:
 		box.add_child(l)
 		rank += 1
 	box.add_child(_suggestion())
-	var board_button := Button.new()
-	board_button.text = "Leaderboard"
-	board_button.pressed.connect(_show_leaderboard)
-	box.add_child(board_button)
 	var exit_button := Button.new()
 	exit_button.text = "Quit"
 	exit_button.pressed.connect(_quit_app)
