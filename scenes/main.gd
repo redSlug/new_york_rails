@@ -1162,7 +1162,26 @@ func _show_ticket_dialog() -> void:
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 6)
 	margin.add_child(stack)
-	stack.add_child(_hand_row(true))  # your cards, above the choices (hidden with Hide all)
+	var cards := HBoxContainer.new()  # your cards on the left, the face-up cards and deck on the right
+	cards.add_theme_constant_override("separation", 6)
+	cards.add_child(_hand_row(true))
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cards.add_child(gap)
+	var market := HBoxContainer.new()
+	market.add_theme_constant_override("separation", 3)
+	for card in g.face_up:
+		var mb := _card_button(card if card != "" else "gray", "★" if card == GameState.WILD else "")
+		mb.custom_minimum_size = Vector2(30, 44)
+		mb.disabled = true  # you can't draw cards while taking tickets; this is a look at what's out there
+		market.add_child(mb)
+	var deck := _card_button("gray", "%d" % (g.train_deck.size() + g.discard.size()))
+	deck.custom_minimum_size = Vector2(38, 44)
+	deck.add_theme_font_size_override("font_size", 13)
+	deck.disabled = true
+	market.add_child(deck)
+	cards.add_child(market)
+	stack.add_child(cards)  # above the choices, and hidden with Hide all
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8 if compact else 12)
 	stack.add_child(row)
