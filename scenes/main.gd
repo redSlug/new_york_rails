@@ -1246,6 +1246,10 @@ func _show_game_over() -> void:
 			g.players[s.player].tickets.size(), s.longest, s.longest_len]
 		box.add_child(l)
 		rank += 1
+	var idea := _section("Time for a break? Try %s." % Activities.pick())
+	idea.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	idea.custom_minimum_size.x = 420
+	box.add_child(idea)
 	var again := Button.new()
 	again.text = "New game"
 	again.pressed.connect(_show_setup)

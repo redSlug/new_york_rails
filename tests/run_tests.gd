@@ -199,6 +199,7 @@ func _init() -> void:
 		HighScore.submit(100 + i, 1, "p%d" % i)
 	check(HighScore.top().size() == HighScore.MAX_ENTRIES, "board is capped at the top 5")
 	check(HighScore.submit(1, 1) == 0, "a score below the top 5 is not recorded")
+	check(Activities.LIST.has(Activities.pick()), "an activity is suggested after a game")
 	HighScore.save_name("Zed")
 	var played_before := HighScore.played_within(30)
 	HighScore.clear_board()
