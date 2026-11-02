@@ -494,7 +494,6 @@ func _show_setup() -> void:
 	var color_row := HBoxContainer.new()
 	color_row.add_theme_constant_override("separation", 10)
 	var swatches: Array[Button] = []
-	var previews: Array[StylePreview] = []
 	for c in MapView.PLAYER_COLORS.size():
 		var b := Button.new()
 		b.toggle_mode = true
@@ -508,38 +507,12 @@ func _show_setup() -> void:
 		b.pressed.connect(func():
 			setup_color = c
 			for k in swatches.size():
-				swatches[k].button_pressed = k == c
-			for pv in previews:
-				pv.queue_redraw())
+				swatches[k].button_pressed = k == c)
 		swatches.append(b)
 		color_row.add_child(b)
 	swatches[setup_color].button_pressed = true
 	left.add_child(color_row)
 
-	left.add_child(_section("Train style"))
-	var style_row := HBoxContainer.new()
-	style_row.add_theme_constant_override("separation", 8)
-	var style_buttons: Array[Button] = []
-	for st in ClaimArt.STYLES.size():
-		var b := Button.new()
-		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(66, 50) if compact else Vector2(112, 92)
-		b.tooltip_text = ClaimArt.STYLES[st]
-		var preview := StylePreview.new()
-		preview.style = st
-		preview.owner_main = self
-		previews.append(preview)
-		b.add_child(preview)
-		preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.pressed.connect(func():
-			setup_style = st
-			for k in style_buttons.size():
-				style_buttons[k].button_pressed = k == st)
-		style_buttons.append(b)
-		style_row.add_child(b)
-	style_buttons[setup_style].button_pressed = true
-	left.add_child(style_row)
 
 	right.add_child(_section("How many bots?" if compact else "How many computer opponents?"))
 	var row: Container
@@ -955,6 +928,30 @@ func _refresh() -> void:
 	_rebuild_bar()
 
 
+# The player's cards, one colored box per color with its count.
+func _hand_row(small: bool) -> HBoxContainer:
+	var hrow := HBoxContainer.new()
+	hrow.add_theme_constant_override("separation", 4)
+	for card in MapData.COLORS + [GameState.WILD]:
+		var n: int = g.players[HUMAN].hand.get(card, 0)
+		var pc := PanelContainer.new()
+		pc.custom_minimum_size = Vector2(34, 44) if small else Vector2(60, 84)
+		pc.add_theme_stylebox_override("panel", _rainbow() if card == GameState.WILD else _box(MapView.CARD_COLORS[card]))
+		pc.modulate.a = 1.0 if n > 0 else 0.35
+		var l := Label.new()
+		l.text = "★\n%d" % n if card == GameState.WILD else "%d" % n
+		l.add_theme_font_size_override("font_size", 13 if small else 22)
+		if card == GameState.WILD:
+			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+			l.add_theme_constant_override("outline_size", 5)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.add_theme_color_override("font_color", _text_color(card))
+		pc.add_child(l)
+		hrow.add_child(pc)
+	return hrow
+
+
 func _rebuild_bar() -> void:
 	for c in bar.get_children():
 		if c == ticket_row:
@@ -1008,26 +1005,7 @@ func _rebuild_bar() -> void:
 		market.free()
 
 	var hand := VBoxContainer.new()
-	var hrow := HBoxContainer.new()
-	hrow.add_theme_constant_override("separation", 4)
-	for card in MapData.COLORS + [GameState.WILD]:
-		var n: int = g.players[HUMAN].hand.get(card, 0)
-		var pc := PanelContainer.new()
-		pc.custom_minimum_size = Vector2(34, 44) if compact else Vector2(60, 84)
-		pc.add_theme_stylebox_override("panel", _rainbow() if card == GameState.WILD else _box(MapView.CARD_COLORS[card]))
-		pc.modulate.a = 1.0 if n > 0 else 0.35
-		var l := Label.new()
-		l.text = "★\n%d" % n if card == GameState.WILD else "%d" % n
-		l.add_theme_font_size_override("font_size", 13 if compact else 22)
-		if card == GameState.WILD:
-			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-			l.add_theme_constant_override("outline_size", 5)
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		l.add_theme_color_override("font_color", _text_color(card))
-		pc.add_child(l)
-		hrow.add_child(pc)
-	hand.add_child(hrow)
+	hand.add_child(_hand_row(compact))
 	bar.add_child(hand)
 	if compact:
 		bar.move_child(ticket_row, -1)  # cards on the left, ticket badges beside them
@@ -1181,9 +1159,13 @@ func _show_ticket_dialog() -> void:
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 10)
 	panel.add_child(margin)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 6)
+	margin.add_child(stack)
+	stack.add_child(_hand_row(true))  # your cards, above the choices (hidden with Hide all)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8 if compact else 12)
-	margin.add_child(row)
+	stack.add_child(row)
 	var title := Label.new()
 	title.text = "⠿ " + ("Keep\n%d+" if compact else "Choose tickets\nkeep at least %d\nchecked ones show on the map") % g.min_keep
 	title.mouse_filter = Control.MOUSE_FILTER_STOP
