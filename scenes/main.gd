@@ -577,6 +577,37 @@ func _can_quit() -> bool:
 	return not OS.has_feature("web")
 
 
+# A page can't close itself, so on the web Quit tries anyway and otherwise says it is safe to leave.
+func _quit_app() -> void:
+	if not OS.has_feature("web"):
+		get_tree().quit()
+		return
+	JavaScriptBridge.eval("window.close()")
+	var box := _open_overlay()
+	dialog_rebuild = _quit_app
+	var title := Label.new()
+	title.text = "Thanks for playing!"
+	title.add_theme_font_size_override("font_size", 24)
+	box.add_child(title)
+	box.add_child(_suggestion())
+	box.add_child(_section("You can close this app now."))
+	var back := Button.new()
+	back.text = "Back"
+	back.pressed.connect(_show_setup)
+	box.add_child(back)
+
+
+# What to do next, in big type: the screen after a game and the leaderboard end on it.
+func _suggestion() -> Label:
+	var l := Label.new()
+	l.text = "Time for a break? Try %s." % Activities.pick()
+	l.add_theme_font_size_override("font_size", 18 if compact else 24)
+	l.add_theme_color_override("font_color", Color("ffd400"))
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = minf(560.0, last_dp.x - 80.0) if compact else 560.0
+	return l
+
+
 func _confirm_quit() -> void:
 	if overlay != null:
 		return
@@ -1246,23 +1277,15 @@ func _show_game_over() -> void:
 			g.players[s.player].tickets.size(), s.longest, s.longest_len]
 		box.add_child(l)
 		rank += 1
-	var idea := _section("Time for a break? Try %s." % Activities.pick())
-	idea.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	idea.custom_minimum_size.x = 420
-	box.add_child(idea)
-	var again := Button.new()
-	again.text = "New game"
-	again.pressed.connect(_show_setup)
-	box.add_child(again)
+	box.add_child(_suggestion())
 	var board_button := Button.new()
 	board_button.text = "Leaderboard"
 	board_button.pressed.connect(_show_leaderboard)
 	box.add_child(board_button)
-	if _can_quit():
-		var exit_button := Button.new()
-		exit_button.text = "Quit"
-		exit_button.pressed.connect(get_tree().quit)
-		box.add_child(exit_button)
+	var exit_button := Button.new()
+	exit_button.text = "Quit"
+	exit_button.pressed.connect(_quit_app)
+	box.add_child(exit_button)
 
 
 func _show_screen_time() -> void:
@@ -1363,11 +1386,11 @@ func _show_leaderboard(in_game := false) -> void:
 		clear.text = "Clear leaderboard"
 		clear.pressed.connect(_confirm_clear_board.bind(in_game))
 		box.add_child(clear)
-	if _can_quit():
-		var quit := Button.new()
-		quit.text = "Quit"
-		quit.pressed.connect(get_tree().quit)
-		box.add_child(quit)
+	var quit := Button.new()
+	quit.text = "Quit"
+	quit.pressed.connect(_quit_app)
+	box.add_child(quit)
+	box.add_child(_suggestion())
 	box.add_child(_section("or tap anywhere to go back"))
 	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
 		_on_tap(node, go_back)
