@@ -18,6 +18,7 @@ var toast_label: Label
 var toast_tween: Tween
 var bar: HBoxContainer
 var overlay: Control = null
+var ticket_overlay: Control = null  # the ticket picker lives apart from `overlay`, so the menu can open over it without losing your choices
 var busy := false
 var bar_height := 0.0  # tallest the bottom bar has been
 var game_started_msec := 0  # when the current game began, for the leaderboard time
@@ -646,6 +647,7 @@ func _section(text: String) -> Label:
 
 func _start_game(bots: int) -> void:
 	_close_overlay()
+	_close_ticket_picker()  # a game restarted from the menu while still choosing tickets
 	game_started_msec = Time.get_ticks_msec()
 	var human := setup_name if setup_name != "" else "You"
 	HighScore.save_name(setup_name)
@@ -1124,28 +1126,34 @@ func _open_overlay() -> VBoxContainer:
 	return box
 
 
-func _close_overlay() -> void:
+func _close_ticket_picker() -> void:
 	if map_view != null and not map_view.preview.is_empty():
 		map_view.preview = []
 		map_view.queue_redraw()
-	dialog_rebuild = Callable()
 	picker_panel = null
+	if ticket_overlay != null:
+		ticket_overlay.queue_free()
+		ticket_overlay = null
+
+
+func _close_overlay() -> void:
+	dialog_rebuild = Callable()
 	if overlay != null:
 		overlay.queue_free()
 		overlay = null
 
 
 func _show_ticket_dialog() -> void:
-	if overlay != null:
+	if ticket_overlay != null:
 		return
 	# A strip over the bottom bar, not a centered popup, so the map stays visible while you choose:
 	# each ticket you check is drawn on the map straight away.
-	overlay = Control.new()
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(overlay)
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ticket_overlay = Control.new()
+	ticket_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(ticket_overlay)
+	ticket_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
-	overlay.add_child(panel)
+	ticket_overlay.add_child(panel)
 	picker_panel = panel
 	panel.visible = not hide_all
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -1238,7 +1246,7 @@ func _show_ticket_dialog() -> void:
 		if err != "":
 			_warn(err)
 			return
-		_close_overlay()
+		_close_ticket_picker()
 		busy = false
 		_advance())
 	row.add_child(confirm)
