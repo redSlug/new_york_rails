@@ -20,6 +20,9 @@ var bar: HBoxContainer
 var overlay: Control = null
 var ticket_overlay: Control = null  # the ticket picker lives apart from `overlay`, so the menu can open over it without losing your choices
 var busy := false
+const BREAK_HOURS := [1, 2, 3]  # the break reminder appears after this many hours of play in one sitting
+var session_seconds := 0.0  # time this app has been open and in front of you
+var breaks_shown := 0  # how many of BREAK_HOURS have been shown
 var bar_height := 0.0  # tallest the bottom bar has been
 var game_started_msec := 0  # when the current game began, for the leaderboard time
 var setup_color := 0  # index into MapView.PLAYER_COLORS
@@ -48,6 +51,15 @@ var bars_row: HBoxContainer
 var hide_all := false  # the "Hide all" button: bars, buttons and the ticket strip, leaving just the map
 var picker_panel: Control  # the ticket-choice strip while it is open
 var game_id := 0  # bumped on restart so a stale bot loop exits
+
+
+# Counts time only while the app is running in front of you: a phone that sleeps or switches away
+# stops calling _process, and the big delta when it returns is ignored.
+func _process(delta: float) -> void:
+	session_seconds += minf(delta, 1.0)
+	if breaks_shown < BREAK_HOURS.size() and session_seconds >= BREAK_HOURS[breaks_shown] * 3600.0 and overlay == null:  # wait for an open dialog to be closed
+		breaks_shown += 1
+		_show_break_reminder()
 
 
 func _ready() -> void:
@@ -569,6 +581,23 @@ func _quit_app() -> void:
 	back.text = "Back"
 	back.pressed.connect(_show_setup)
 	box.add_child(back)
+
+
+func _show_break_reminder() -> void:
+	var box := _open_overlay()
+	dialog_rebuild = _show_break_reminder
+	var msg := Label.new()
+	msg.text = "hey! you have been playing this for a long time! take a break from your phone!"
+	msg.add_theme_font_size_override("font_size", 22 if compact else 28)
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.custom_minimum_size.x = minf(560.0, last_dp.x - 80.0) if compact else 560.0
+	box.add_child(msg)
+	box.add_child(_suggestion())
+	var ok := Button.new()
+	ok.text = "OK"
+	ok.custom_minimum_size = Vector2(0, 44)
+	ok.pressed.connect(_close_overlay)
+	box.add_child(ok)
 
 
 # What to do next, in big type: the screen after a game and the leaderboard end on it.
