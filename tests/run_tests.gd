@@ -223,6 +223,7 @@ func _init() -> void:
 	HighScore.submit(3, 1, "c", [], 1, 120 * d)
 	check(HighScore.played_within(1, 120 * d + 10) == 1, "last 24 hours")
 	check(HighScore.played_within(7, 120 * d + 10) == 1 and HighScore.played_within(30, 120 * d + 10) == 111, "7 and 30 day windows")
+	check(HighScore.played_today(120 * d + 10) == 1 and HighScore.played_today(120 * d + 2 * d) == 0, "today counts only games since local midnight")
 	check(HighScore.played_within(30, 160 * d) == 0, "old games age out")
 	HighScore.submit(4, 1, "d", [], 5, 160 * d)
 	check(HighScore.played_within(30, 160 * d + 1) == 5, "log drops games older than 30 days")

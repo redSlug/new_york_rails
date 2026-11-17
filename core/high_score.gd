@@ -60,6 +60,18 @@ static func played_within(days: int, now: int = 0) -> int:
 	return total
 
 
+## Seconds played in games that finished since midnight, in the device's current time zone.
+static func played_today(now: int = 0) -> int:
+	var when := now if now > 0 else int(Time.get_unix_time_from_system())
+	var offset: int = Time.get_time_zone_from_system().bias * 60  # minutes east of UTC, in seconds
+	var midnight := when - (when + offset) % DAY
+	var total := 0
+	for entry in _load().get_value("stats", "log", []):
+		if entry[0] >= midnight:
+			total += entry[1]
+	return total
+
+
 ## "1h 05m", "7m 30s", "45s".
 static func format_time(seconds: int) -> String:
 	if seconds >= 3600:

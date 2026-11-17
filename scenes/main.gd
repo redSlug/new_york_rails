@@ -1296,21 +1296,24 @@ func _show_screen_time() -> void:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
 	grid.add_theme_constant_override("v_separation", 8)
-	for spec in [["Last 24 hours", 1], ["Last 7 days", 7], ["Last 30 days", 30]]:
+	for spec in [["Today (since midnight)", HighScore.played_today()], ["Last 24 hours", HighScore.played_within(1)], ["Last 7 days", HighScore.played_within(7)], ["Last 30 days", HighScore.played_within(30)]]:
 		var name_label := Label.new()
 		name_label.text = spec[0]
 		grid.add_child(name_label)
 		var time_label := Label.new()
-		time_label.text = HighScore.format_time(HighScore.played_within(spec[1]))
+		time_label.text = HighScore.format_time(spec[1])
 		grid.add_child(time_label)
 	box.add_child(grid)
 	box.add_child(_section("Finished games only; the game you are playing now counts once it ends."))
 	var back := Button.new()
 	back.text = "Back"
-	back.pressed.connect(_show_menu)
+	var go_back := func() -> void:
+		_close_overlay()  # _show_menu does nothing while a dialog is still open
+		_show_menu()
+	back.pressed.connect(go_back)
 	box.add_child(back)
 	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
-		_on_tap(node, _show_menu)
+		_on_tap(node, go_back)
 
 
 func _confirm_clear_board(in_game: bool) -> void:
@@ -1370,9 +1373,9 @@ func _show_leaderboard(in_game := false) -> void:
 			l.text = cell
 			grid.add_child(l)
 	box.add_child(grid)
-	box.add_child(_section("Time played:   last 24 hours %s   ·   7 days %s   ·   30 days %s" % [
-		HighScore.format_time(HighScore.played_within(1)), HighScore.format_time(HighScore.played_within(7)),
-		HighScore.format_time(HighScore.played_within(30))]))
+	box.add_child(_section("Time played:   today %s   ·   last 24 hours %s   ·   7 days %s   ·   30 days %s" % [
+		HighScore.format_time(HighScore.played_today()), HighScore.format_time(HighScore.played_within(1)),
+		HighScore.format_time(HighScore.played_within(7)), HighScore.format_time(HighScore.played_within(30))]))
 	var back := Button.new()
 	back.text = "Back"
 	var go_back: Callable = _close_overlay if in_game else _show_setup
