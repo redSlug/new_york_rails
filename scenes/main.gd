@@ -21,8 +21,10 @@ var overlay: Control = null
 var ticket_overlay: Control = null  # the ticket picker lives apart from `overlay`, so the menu can open over it without losing your choices
 var busy := false
 const BREAK_HOURS := [1, 2, 3]  # the break reminder appears after this many hours of play in one sitting
+const BREAK_REPEAT := 600.0  # after the last of those, the same reminder every 10 minutes
 var session_seconds := 0.0  # time this app has been open and in front of you
-var breaks_shown := 0  # how many of BREAK_HOURS have been shown
+var breaks_shown := 0  # reminders shown so far
+var next_break_at := BREAK_HOURS[0] * 3600.0  # session_seconds when the next one is due
 var bar_height := 0.0  # tallest the bottom bar has been
 var game_started_msec := 0  # when the current game began, for the leaderboard time
 var setup_color := 0  # index into MapView.PLAYER_COLORS
@@ -57,8 +59,9 @@ var game_id := 0  # bumped on restart so a stale bot loop exits
 # stops calling _process, and the big delta when it returns is ignored.
 func _process(delta: float) -> void:
 	session_seconds += minf(delta, 1.0)
-	if breaks_shown < BREAK_HOURS.size() and session_seconds >= BREAK_HOURS[breaks_shown] * 3600.0 and overlay == null:  # wait for an open dialog to be closed
+	if session_seconds >= next_break_at and overlay == null:  # wait for an open dialog to be closed
 		breaks_shown += 1
+		next_break_at = BREAK_HOURS[breaks_shown] * 3600.0 if breaks_shown < BREAK_HOURS.size() else session_seconds + BREAK_REPEAT
 		_show_break_reminder()
 
 
@@ -592,6 +595,13 @@ func _show_break_reminder() -> void:
 	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	msg.custom_minimum_size.x = minf(560.0, last_dp.x - 80.0) if compact else 560.0
 	box.add_child(msg)
+	var time := Label.new()
+	var played := HighScore.played_within(1)  # finished games in the last 24 hours...
+	if g != null and g.phase != "over" and game_started_msec > 0:
+		played += (Time.get_ticks_msec() - game_started_msec) / 1000  # ...plus the game in progress, which isn't logged until it ends
+	time.text = "Time played today: %s" % HighScore.format_time(played)
+	time.add_theme_font_size_override("font_size", 20 if compact else 24)
+	box.add_child(time)
 	box.add_child(_suggestion())
 	var ok := Button.new()
 	ok.text = "OK"
