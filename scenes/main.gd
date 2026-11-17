@@ -20,11 +20,10 @@ var bar: HBoxContainer
 var overlay: Control = null
 var ticket_overlay: Control = null  # the ticket picker lives apart from `overlay`, so the menu can open over it without losing your choices
 var busy := false
-const BREAK_HOURS := [1, 2, 3]  # the break reminder appears after this many hours of play in one sitting
-const BREAK_REPEAT := 600.0  # after the last of those, the same reminder every 10 minutes
-var session_seconds := 0.0  # time this app has been open and in front of you
-var breaks_shown := 0  # reminders shown so far
-var next_break_at := BREAK_HOURS[0] * 3600.0  # session_seconds when the next one is due
+const BREAK_HOURS := [1, 2, 3]  # the break reminder appears when the last 24 hours of play reaches each of these
+const BREAK_REPEAT := 600  # past the last of those, again for every 10 more minutes played
+var next_break_at := -1  # the 24-hour play total, in seconds, that brings the next reminder; worked out at the first check
+var break_check := 0.0
 var bar_height := 0.0  # tallest the bottom bar has been
 var game_started_msec := 0  # when the current game began, for the leaderboard time
 var setup_color := 0  # index into MapView.PLAYER_COLORS
@@ -55,13 +54,33 @@ var picker_panel: Control  # the ticket-choice strip while it is open
 var game_id := 0  # bumped on restart so a stale bot loop exits
 
 
-# Counts time only while the app is running in front of you: a phone that sleeps or switches away
-# stops calling _process, and the big delta when it returns is ignored.
+# Seconds played in the last 24 hours: finished games from the log, plus the game in progress (not logged until it ends).
+func _day_seconds() -> int:
+	var total := HighScore.played_within(1)
+	if g != null and g.phase != "over":
+		total += (Time.get_ticks_msec() - game_started_msec) / 1000
+	return total
+
+
+# The next total that brings a reminder: the next whole hour in BREAK_HOURS, or 10 minutes further on once past them.
+func _break_mark_after(total: int) -> int:
+	for h in BREAK_HOURS:
+		if total < h * 3600:
+			return h * 3600
+	return total + BREAK_REPEAT
+
+
+# Checked once a second. Reopening the app doesn't reset anything, because the total comes from the saved log.
 func _process(delta: float) -> void:
-	session_seconds += minf(delta, 1.0)
-	if session_seconds >= next_break_at and overlay == null:  # wait for an open dialog to be closed
-		breaks_shown += 1
-		next_break_at = BREAK_HOURS[breaks_shown] * 3600.0 if breaks_shown < BREAK_HOURS.size() else session_seconds + BREAK_REPEAT
+	break_check += delta
+	if break_check < 1.0:
+		return
+	break_check = 0.0
+	var total := _day_seconds()
+	if next_break_at < 0:  # first check since launch: skip hours already passed, but already past 3 hours means one is due now
+		next_break_at = total if total >= BREAK_HOURS[-1] * 3600 else _break_mark_after(total)
+	if total >= next_break_at and overlay == null:  # an open dialog makes it wait its turn
+		next_break_at = _break_mark_after(total)
 		_show_break_reminder()
 
 
@@ -596,10 +615,7 @@ func _show_break_reminder() -> void:
 	msg.custom_minimum_size.x = minf(560.0, last_dp.x - 80.0) if compact else 560.0
 	box.add_child(msg)
 	var time := Label.new()
-	var played := HighScore.played_within(1)  # finished games in the last 24 hours...
-	if g != null and g.phase != "over" and game_started_msec > 0:
-		played += (Time.get_ticks_msec() - game_started_msec) / 1000  # ...plus the game in progress, which isn't logged until it ends
-	time.text = "Time played today: %s" % HighScore.format_time(played)
+	time.text = "Time played today: %s" % HighScore.format_time(_day_seconds())
 	time.add_theme_font_size_override("font_size", 20 if compact else 24)
 	box.add_child(time)
 	box.add_child(_suggestion())
