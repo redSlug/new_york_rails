@@ -518,11 +518,17 @@ func _show_setup() -> void:
 	box.custom_minimum_size = Vector2(0 if compact else 640.0, 0)  # on a phone the content decides, so nothing gets clipped
 	var title := Label.new()
 	title.text = "New York Rails"
-	title.add_theme_font_size_override("font_size", 20 if compact else 24)
+	title.add_theme_font_size_override("font_size", 24 if compact else 40)
+	title.add_theme_color_override("font_color", Color("ffd400"))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var best := HighScore.best()
 	if not best.is_empty():
-		box.add_child(_section("Best score: %d  (against %d bot%s)" % [best.score, best.bots, "" if best.bots == 1 else "s"]))
+		var best_label := _section("Best score: %d  (against %d bot%s)" % [best.score, best.bots, "" if best.bots == 1 else "s"])
+		best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(best_label)
+	if not compact:
+		box.add_child(Control.new())  # a little air under the title
 
 	# Phones are short and wide: two columns, so the whole start screen fits without scrolling
 	var left: VBoxContainer = box
@@ -538,7 +544,8 @@ func _show_setup() -> void:
 		right.add_theme_constant_override("separation", 6)
 		right.custom_minimum_size = Vector2(142, 0)  # as wide as the 2x2 bot buttons, so Leaderboard and Quit do not stick out
 		cols.add_child(right)
-	left.add_child(_section("Your name"))
+	var name_heading := _section("Your name")
+	left.add_child(name_heading)
 	var name_edit := LineEdit.new()
 	name_edit.placeholder_text = "You"
 	name_edit.max_length = NAME_LENGTH
@@ -546,10 +553,17 @@ func _show_setup() -> void:
 	name_edit.text_changed.connect(func(t: String) -> void: setup_name = t.strip_edges())
 	setup_name = name_edit.text.strip_edges()
 	left.add_child(name_edit)
-
-	left.add_child(_section("Your color"))
+	var color_heading := _section("Your color")
+	left.add_child(color_heading)
 	var color_row := HBoxContainer.new()
 	color_row.add_theme_constant_override("separation", 10)
+	if not compact:  # desktop: everything centered under the title
+		name_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		color_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_edit.custom_minimum_size = Vector2(320, 44)
+		name_edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		color_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var swatches: Array[Button] = []
 	for c in MapView.PLAYER_COLORS.size():
 		var b := Button.new()
@@ -571,14 +585,19 @@ func _show_setup() -> void:
 	left.add_child(color_row)
 
 
-	right.add_child(_section("How many bots?" if compact else "How many computer opponents?"))
+	var bots_heading := _section("How many bots?" if compact else "How many computer opponents?")
+	if not compact:
+		bots_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	right.add_child(bots_heading)
 	var row: Container
 	if compact:
 		var grid := GridContainer.new()
 		grid.columns = 2
 		row = grid
 	else:
-		row = HBoxContainer.new()
+		var hrow := HBoxContainer.new()
+		hrow.alignment = BoxContainer.ALIGNMENT_CENTER
+		row = hrow
 	row.add_theme_constant_override("separation", 10)
 	row.add_theme_constant_override("h_separation", 10)
 	row.add_theme_constant_override("v_separation", 10)
@@ -590,15 +609,24 @@ func _show_setup() -> void:
 		b.pressed.connect(_start_game.bind(n))
 		row.add_child(b)
 	right.add_child(row)
+	var actions: Container = right
+	if not compact:  # desktop: Leaderboard and Quit side by side, centered, instead of stretched across the dialog
+		var arow := HBoxContainer.new()
+		arow.alignment = BoxContainer.ALIGNMENT_CENTER
+		arow.add_theme_constant_override("separation", 12)
+		right.add_child(arow)
+		actions = arow
 	var board_button := Button.new()
 	board_button.text = "Leaderboard"
+	board_button.custom_minimum_size = Vector2(0 if compact else 180, 40 if not compact else 0)
 	board_button.pressed.connect(_show_leaderboard)
-	right.add_child(board_button)
+	actions.add_child(board_button)
 	if _can_quit():
 		var exit_button := Button.new()
 		exit_button.text = "Quit"
+		exit_button.custom_minimum_size = Vector2(0 if compact else 180, 40 if not compact else 0)
 		exit_button.pressed.connect(get_tree().quit)
-		right.add_child(exit_button)
+		actions.add_child(exit_button)
 
 
 # Mid-game, a stray click shouldn't throw the game away, so ask first.
