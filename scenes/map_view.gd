@@ -64,13 +64,6 @@ func _ready() -> void:
 	box.position = Vector2(8, 8)
 	add_child(box)
 	controls = box
-	for spec in [["Fit", 0.0]]:  # zooming is by pinch or mouse wheel; no +/− buttons
-		var b := Button.new()
-		b.text = spec[0]
-		b.custom_minimum_size = Vector2(40, 32)
-		b.focus_mode = Control.FOCUS_NONE
-		b.pressed.connect(_zoom_button.bind(spec[1]))
-		box.add_child(b)
 	var mine := Button.new()
 	mine.text = "Mine"
 	mine.tooltip_text = "Show or hide your ticket routes"
@@ -122,13 +115,6 @@ func flash(route_index: int) -> void:
 func _set_flash(v: float) -> void:
 	flash_alpha = v
 	queue_redraw()
-
-
-func _zoom_button(factor: float) -> void:
-	if factor == 0.0:
-		reset_view()
-	else:
-		_zoom_at(size / 2.0, factor)
 
 
 # Pixels per map unit on each axis.
