@@ -197,11 +197,11 @@ func _build_ui() -> void:
 	hide_all_button.pressed.connect(_set_hide_all.bind(true))
 	side.add_child(hide_all_button)
 	lines_button = Button.new()
-	lines_button.text = "Hide lines"
-	lines_button.tooltip_text = "Hide or show all your ticket lines on the map"
+	lines_button.text = "Show all lines"
+	lines_button.tooltip_text = "Bring back all your ticket lines on the map"
 	lines_button.custom_minimum_size = Vector2(0, 34)
 	lines_button.focus_mode = Control.FOCUS_NONE
-	lines_button.pressed.connect(func() -> void: _set_all_lines(_lines_hidden()))
+	lines_button.pressed.connect(_set_all_lines.bind(true))
 	side.add_child(lines_button)
 	my_tickets_button = Button.new()
 	my_tickets_button.text = "My tickets"
@@ -869,18 +869,21 @@ func _show_moves(pi: int) -> void:
 		_on_tap(node, _close_overlay)
 
 
-func _lines_hidden() -> bool:  # true when none of your ticket lines are showing
+func _shown_count() -> int:  # how many of your ticket lines are on the map
+	var n := 0
 	for tk in g.players[HUMAN].tickets:
 		if not map_view.hidden_tickets.has(MapView.ticket_key(tk)):
-			return false
-	return true
+			n += 1
+	return n
 
 
 func _sync_lines_button() -> void:
-	var none: bool = g.players[HUMAN].tickets.is_empty()
-	lines_button.disabled = none
-	my_tickets_button.disabled = none
-	lines_button.text = "Show lines" if _lines_hidden() and not none else "Hide lines"
+	var tix: Array = g.players[HUMAN].tickets
+	if compact and not tix.is_empty() and _shown_count() == 0:  # the map never goes without a line: bring the first back
+		map_view.hidden_tickets.erase(MapView.ticket_key(tix[0]))
+		map_view.queue_redraw()
+	lines_button.disabled = tix.is_empty() or _shown_count() == tix.size()
+	my_tickets_button.disabled = tix.is_empty()
 
 
 func _set_all_lines(show: bool) -> void:
@@ -894,7 +897,8 @@ func _set_all_lines(show: bool) -> void:
 	_refresh()  # the ticket chips and this button follow
 
 
-# "My tickets": one switch per ticket you hold, each in the color of its line on the map.
+# "My tickets": each ticket you hold, in its line color, with a word on the right for whether it is on the map.
+# Tap the word to skip a ticket or show it again; at least one always stays shown.
 func _show_my_tickets() -> void:
 	if overlay != null or g == null:
 		return
@@ -904,21 +908,35 @@ func _show_my_tickets() -> void:
 	title.text = "My tickets"
 	title.add_theme_font_size_override("font_size", 22)
 	box.add_child(title)
-	box.add_child(_section("Pick which of your tickets are drawn on the map."))
+	box.add_child(_section("Tap Showing or Skipped to choose which tickets are drawn on the map. At least one always stays on."))
+	var only_one := _shown_count() <= 1
 	for tk in g.players[HUMAN].tickets:
 		var key := MapView.ticket_key(tk)
 		var col: Color = MapView.TICKET_COLORS[int(tk.get("ci", 0)) % MapView.TICKET_COLORS.size()]
+		var shown := not map_view.hidden_tickets.has(key)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		row.add_child(_swatch(col))
-		var cb := CheckBox.new()
+		var l := Label.new()
 		var done := g.is_connected_by(HUMAN, tk.a, tk.b)
-		cb.text = "%s → %s  (%d pts)%s" % [tk.a, tk.b, tk.points, "  ✓ done" if done else ""]
-		cb.button_pressed = not map_view.hidden_tickets.has(key)
-		cb.toggled.connect(func(_on: bool) -> void:
+		l.text = "%s → %s  (%d pts)%s" % [tk.a, tk.b, tk.points, "  ✓" if done else ""]
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(150, 0)
+		row.add_child(l)
+		var state := Button.new()  # the far-right word
+		state.text = "Showing" if shown else "Skipped"
+		state.custom_minimum_size = Vector2(92, 36)
+		state.modulate = Color.WHITE if shown else Color(1, 1, 1, 0.55)
+		if shown and only_one:
+			state.disabled = true  # the last line on the map can't be skipped
+			state.tooltip_text = "At least one ticket line stays on the map"
+		state.pressed.connect(func() -> void:
 			map_view.toggle_ticket(key)
-			_refresh())
-		row.add_child(cb)
+			_refresh()
+			_close_overlay()
+			_show_my_tickets())
+		row.add_child(state)
 		box.add_child(row)
 	var back := Button.new()
 	back.text = "Close"
@@ -1185,8 +1203,12 @@ func _refresh() -> void:
 		var tkey := MapView.ticket_key(tk)
 		tchip.set_shown(not map_view.hidden_tickets.has(tkey))
 		tchip.clicked.connect(func():
+			if compact and not map_view.hidden_tickets.has(tkey) and _shown_count() <= 1:
+				_warn("At least one ticket line stays on the map")
+				return
 			map_view.toggle_ticket(tkey)
-			tchip.set_shown(not map_view.hidden_tickets.has(tkey)))
+			tchip.set_shown(not map_view.hidden_tickets.has(tkey))
+			_sync_lines_button())
 		ticket_row.add_child(tchip)
 	map_view.tickets = mine_tickets
 	_sync_lines_button()
