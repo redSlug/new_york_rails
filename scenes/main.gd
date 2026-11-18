@@ -49,8 +49,7 @@ var hide_top := false  # phones: hide the player pills / the card strip / the bu
 var hide_bottom := false
 var hide_side := false
 var side_peek: Button
-var bars_row: HBoxContainer
-var hide_all := false  # the "Hide all" button: bars, buttons and the ticket strip, leaving just the map
+var hide_all := false  # the "Map only" button: bars, buttons and the ticket strip, leaving just the map
 var picker_panel: Control  # the ticket-choice strip while it is open
 var game_id := 0  # bumped on restart so a stale bot loop exits
 
@@ -190,46 +189,21 @@ func _build_ui() -> void:
 	zoom_grid = GridContainer.new()
 	zoom_grid.columns = 2
 	side.add_child(zoom_grid)
-	bars_row = HBoxContainer.new()  # three toggles for more map: hide top, hide bottom, hide this column
-	bars_row.add_theme_constant_override("separation", 4)
-	side.add_child(bars_row)
-	for spec in [["▲", "Hide or show the top bar", "top"], ["▼", "Hide or show the bottom bar", "bottom"], ["▶", "Hide these buttons", "side"]]:
-		var tb := Button.new()
-		tb.text = spec[0]
-		tb.tooltip_text = spec[1]
-		tb.toggle_mode = true
-		tb.custom_minimum_size = Vector2(34, 32)
-		tb.focus_mode = Control.FOCUS_NONE
-		tb.toggled.connect(func(on: bool) -> void:
-			match spec[2]:
-				"top": hide_top = on
-				"bottom": hide_bottom = on
-				_: hide_side = on
-			_place_map())
-		bars_row.add_child(tb)
 	var hide_all_button := Button.new()
-	hide_all_button.text = "Hide all"
-	hide_all_button.tooltip_text = "Hide everything but the map"
+	hide_all_button.text = "Map only"
+	hide_all_button.tooltip_text = "Hide the bars and buttons, leaving just the map"
 	hide_all_button.custom_minimum_size = Vector2(0, 34)
 	hide_all_button.focus_mode = Control.FOCUS_NONE
 	hide_all_button.pressed.connect(_set_hide_all.bind(true))
 	side.add_child(hide_all_button)
 	side_peek = Button.new()  # what is left of the side column when it is hidden
-	side_peek.text = "◀"
-	side_peek.custom_minimum_size = Vector2(40, 40)
+	side_peek.text = "Show UI"
+	side_peek.custom_minimum_size = Vector2(84, 40)
 	side_peek.visible = false
-	side_peek.pressed.connect(func() -> void:
-		if hide_all:
-			_set_hide_all(false)
-			return
-		hide_side = false
-		for b in bars_row.get_children():
-			if b.tooltip_text == "Hide these buttons":
-				b.button_pressed = false
-		_place_map())
+	side_peek.pressed.connect(_set_hide_all.bind(false))
 	add_child(side_peek)
 	side_peek.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	side_peek.offset_left = -48
+	side_peek.offset_left = -92
 	side_peek.offset_right = -8
 	side_peek.offset_top = 8
 	side_peek.offset_bottom = 48
@@ -342,14 +316,13 @@ func _read_insets() -> Vector4:
 	return Vector4(float(parts[0]), float(parts[1]), float(parts[2]), float(parts[3]))
 
 
-# Hides or restores every bar at once, including the ticket strip, so the whole map can be studied.
+# "Map only": hides or restores every bar at once, including the ticket strip, so the whole map can be studied.
+# The map itself is untouched, so which ticket lines are shown or hidden is kept.
 func _set_hide_all(on: bool) -> void:
 	hide_all = on
 	hide_top = on
 	hide_bottom = on
 	hide_side = on
-	for b in bars_row.get_children():
-		b.set_pressed_no_signal(on)
 	if picker_panel != null and is_instance_valid(picker_panel):
 		picker_panel.visible = not on
 	_place_map()
@@ -389,7 +362,7 @@ func _place_map() -> void:
 	side.offset_left = -(SIDE_W + 8.0) - inset.y
 	side.offset_right = -8.0 - inset.y
 	side.offset_top = 8.0 + inset.x
-	side_peek.offset_left = -48.0 - inset.y
+	side_peek.offset_left = -92.0 - inset.y
 	side_peek.offset_right = -8.0 - inset.y
 	side_peek.offset_top = 8.0 + inset.x
 	side_peek.offset_bottom = 48.0 + inset.x
