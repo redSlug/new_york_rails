@@ -826,11 +826,19 @@ func _show_moves(pi: int) -> void:
 	var box := _open_overlay()
 	dialog_rebuild = _show_moves.bind(pi)
 	var title := Label.new()
-	title.text = "%s's recent turns" % g.players[pi].name
+	title.text = "Your summary" if pi == HUMAN else "%s's recent turns" % g.players[pi].name
 	title.add_theme_font_size_override("font_size", 22)
 	box.add_child(title)
+	var p: Dictionary = g.players[pi]
+	var cards := g.hand_size(pi)
+	var tix: int = p.tickets.size()
+	var summary := Label.new()  # only here, not on the main screen
+	summary.text = "%d card%s  ·  %d ticket%s  ·  %d train%s" % [cards, "" if cards == 1 else "s", tix, "" if tix == 1 else "s", p.trains, "" if p.trains == 1 else "s"]
+	box.add_child(summary)
 	var turns: Array = bot_log.get(pi, [])
-	if turns.is_empty():
+	if pi == HUMAN:
+		box.add_child(_section("Your own turns aren't recorded."))
+	elif turns.is_empty():
 		box.add_child(_section("Nothing yet."))
 	for k in range(turns.size() - 1, -1, -1):
 		var row := HFlowContainer.new()  # wraps on a narrow phone
@@ -1086,9 +1094,8 @@ func _refresh() -> void:
 		chip.tickets = g.players[i].tickets.size()
 		var turns: Array = bot_log.get(i, [])
 		chip.last_move = turns.back() if not turns.is_empty() else []
-		if i != HUMAN:
-			var who := i
-			_on_tap(chip, func() -> void: _show_moves(who))
+		var who := i
+		_on_tap(chip, func() -> void: _show_moves(who))
 		chip.score = g.players[i].score
 		chip.active = i == g.current and g.phase != "over"
 		score_box.add_child(chip)
