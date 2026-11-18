@@ -415,22 +415,43 @@ func _show_menu() -> void:
 	title.text = "Menu"
 	title.add_theme_font_size_override("font_size", 22)
 	box.add_child(title)
-	for spec in [["Keep playing", _close_overlay], ["Full screen", _toggle_fullscreen], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["Quit", _confirm_quit]]:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	box.add_child(grid)
+	for spec in [["Keep playing", _close_overlay], ["Full screen", _toggle_fullscreen], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about], ["Quit", _confirm_quit]]:
 		if spec[0] == "Quit" and not _can_quit():
 			continue
 		var b := Button.new()
 		b.text = spec[0]
-		b.custom_minimum_size = Vector2(0, 44)
+		b.custom_minimum_size = Vector2(150, 44)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func() -> void:
 			_close_overlay()
 			spec[1].call())
-		box.add_child(b)
+		grid.add_child(b)
+
+
+func _show_about() -> void:
+	var box := _open_overlay()
+	dialog_rebuild = _show_about
+	var title := Label.new()
+	title.text = "About"
+	title.add_theme_font_size_override("font_size", 24)
+	box.add_child(title)
 	var ver := Label.new()
-	ver.text = "Build " + Version.BUILD
-	ver.add_theme_font_size_override("font_size", 12)
-	ver.modulate = Color(1, 1, 1, 0.5)
-	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ver.text = "Build (commit): " + Version.BUILD
 	box.add_child(ver)
+	var back := Button.new()
+	back.text = "Back"
+	var go_back := func() -> void:
+		_close_overlay()  # _show_menu does nothing while a dialog is still open
+		_show_menu()
+	back.pressed.connect(go_back)
+	box.add_child(back)
+	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
+		_on_tap(node, go_back)
 
 
 func _panel_style(color: Color) -> StyleBoxFlat:
