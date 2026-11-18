@@ -241,6 +241,23 @@ func _init() -> void:
 	check(HighScore.format_time(45) == "45s" and HighScore.format_time(450) == "7m 30s" and HighScore.format_time(3900) == "1h 05m", "time formatting")
 	DirAccess.remove_absolute(HighScore.path)
 
+	# Bots report what they did, for the UI
+	var eg := GameState.new(["A", "B", "C"], 11)
+	var kinds := {}
+	for i in 60:
+		if eg.phase == "over":
+			break
+		var turn_before := eg.draws_this_turn
+		Bot.take_turn(eg)
+		var ev: Dictionary = Bot.last_event
+		kinds[ev.kind] = true
+		check(["up", "down", "claim", "tickets", "pass"].has(ev.kind), "bot event kind is known")
+		if ev.kind == "up":
+			check(MapView.CARD_COLORS.has(ev.color), "face-up event names its color")
+		if ev.kind == "claim":
+			check(ev.has("a") and ev.has("b") and ev.points > 0, "claim event names the route and points")
+	check(kinds.has("tickets") and kinds.has("down") or kinds.has("up"), "bots report tickets and card draws")
+
 	# Saved game: round-trips exactly, and play carries on identically from the copy
 	SavedGame.path = "user://test_savegame.dat"
 	SavedGame.clear()

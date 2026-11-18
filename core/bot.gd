@@ -1,8 +1,14 @@
 class_name Bot
 extends RefCounted
 
+## What the last take_turn did, as data the UI can show: {"kind": "up", "color"} (took a face-up card),
+## {"kind": "down"} (drew blind), {"kind": "claim", "a", "b", "points"}, {"kind": "tickets", "kept"} or {"kind": "pass"}.
+static var last_event := {}
+
+
 # Plays one action for the current player and returns a description of it.
 static func take_turn(g: GameState) -> String:
+	last_event = {"kind": "pass"}
 	var pi: int = g.current
 	if not g.pending_tickets.is_empty():
 		return _keep_tickets(g, pi)
@@ -25,6 +31,7 @@ static func take_turn(g: GameState) -> String:
 		var ri: int = claimable[0]
 		var r: Dictionary = MapData.ROUTES[ri]
 		g.claim_route(ri, g.claim_options(ri)[0])
+		last_event = {"kind": "claim", "a": r.a, "b": r.b, "points": MapData.ROUTE_POINTS[r.length]}
 		return "claimed %s – %s (+%d)" % [r.a, r.b, MapData.ROUTE_POINTS[r.length]]
 	return _draw_cards(g, pi, needed)
 
@@ -39,6 +46,7 @@ static func _keep_tickets(g: GameState, pi: int) -> String:
 			keep.append(i)
 	var n := keep.size()
 	g.keep_tickets(keep)
+	last_event = {"kind": "tickets", "kept": n}
 	return "kept %d ticket%s" % [n, "" if n == 1 else "s"]
 
 
@@ -79,12 +87,15 @@ static func _draw_cards(g: GameState, pi: int, needed: Array) -> String:
 			best_i = i
 	var err := ""
 	var what := "a card from the deck"
+	var event := {"kind": "down"}
 	if best_i >= 0:
 		what = "a face-up %s card" % g.face_up[best_i]
+		event = {"kind": "up", "color": g.face_up[best_i]}
 		err = g.draw_face_up(best_i)
 	else:
 		err = g.draw_face_down()
 	if err != "":
 		g.pass_turn()
 		return "passed"
+	last_event = event
 	return "drew " + what

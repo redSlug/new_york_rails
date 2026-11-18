@@ -51,6 +51,8 @@ var hide_side := false
 var side_peek: Button
 var hide_all := false  # the "Map only" button: bars, buttons and the ticket strip, leaving just the map
 var picker_panel: Control  # the ticket-choice strip while it is open
+var bot_log := {}  # player index -> their last few turns, each an Array of Bot.last_event dictionaries
+const LOG_TURNS := 5
 var game_id := 0  # bumped on restart so a stale bot loop exits
 
 
@@ -730,6 +732,7 @@ func _start_game(bots: int) -> void:
 			colors.append(MapView.PLAYER_COLORS[c])
 	map_view.player_colors = colors
 	g = GameState.new(names, randi())
+	bot_log = {}
 	map_view.g = g
 	busy = false
 	_advance()
@@ -744,7 +747,7 @@ func _save_game() -> void:
 		return
 	SavedGame.save(g, {
 		"player_colors": map_view.player_colors, "claim_style": map_view.claim_style,
-		"elapsed": (Time.get_ticks_msec() - game_started_msec) / 1000,
+		"elapsed": (Time.get_ticks_msec() - game_started_msec) / 1000, "bot_log": bot_log,
 	})
 
 
@@ -765,9 +768,62 @@ func _resume_game() -> bool:
 	map_view.claim_style = int(extra.get("claim_style", 0))
 	map_view.player_colors = colors
 	map_view.g = g
+	var log = extra.get("bot_log", {})
+	bot_log = log if typeof(log) == TYPE_DICTIONARY else {}
 	busy = false
 	_advance()
 	return true
+
+
+# Remembers what a bot just did, for the line under its name and the history dialog.
+func _log_move(pi: int, event: Dictionary, new_turn: bool) -> void:
+	var turns: Array = bot_log.get(pi, [])
+	if new_turn or turns.is_empty():
+		turns.append([])
+		if turns.size() > LOG_TURNS:
+			turns.pop_front()
+	turns.back().append(event)
+	bot_log[pi] = turns
+
+
+func _describe_event(e: Dictionary) -> String:
+	match e.kind:
+		"up": return "took a face-up wild" if e.color == GameState.WILD else "took a face-up %s card" % e.color
+		"down": return "drew a card from the deck"
+		"claim": return "claimed %s – %s (+%d)" % [e.a, e.b, e.points]
+		"tickets": return "kept %d ticket%s" % [e.kept, "" if e.kept == 1 else "s"]
+	return "passed"
+
+
+# Tap a player's pill: their last few turns, newest first.
+func _show_moves(pi: int) -> void:
+	if overlay != null or g == null:
+		return
+	var box := _open_overlay()
+	dialog_rebuild = _show_moves.bind(pi)
+	var title := Label.new()
+	title.text = "%s's recent turns" % g.players[pi].name
+	title.add_theme_font_size_override("font_size", 22)
+	box.add_child(title)
+	var turns: Array = bot_log.get(pi, [])
+	if turns.is_empty():
+		box.add_child(_section("Nothing yet."))
+	for k in range(turns.size() - 1, -1, -1):
+		var parts: Array = []
+		for e in turns[k]:
+			parts.append(_describe_event(e))
+		var l := Label.new()
+		var sentence: String = " + ".join(parts)
+		l.text = "•  " + sentence.left(1).to_upper() + sentence.substr(1)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(minf(420.0, last_dp.x - 90.0), 0)
+		box.add_child(l)
+	var back := Button.new()
+	back.text = "Close"
+	back.pressed.connect(_close_overlay)
+	box.add_child(back)
+	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
+		_on_tap(node, _close_overlay)
 
 
 func _warn(msg: String) -> void:
@@ -801,7 +857,10 @@ func _advance() -> void:
 		if my_game != game_id:
 			return
 		var before := g.claimed.keys()
+		var mover: int = g.current
+		var new_turn := g.draws_this_turn == 0  # a second draw belongs to the same turn
 		Bot.take_turn(g)
+		_log_move(mover, Bot.last_event, new_turn)
 		for ri in g.claimed:
 			if not before.has(ri):
 				map_view.flash(ri)
@@ -998,6 +1057,11 @@ func _refresh() -> void:
 		chip.trains = g.players[i].trains
 		chip.cards = g.hand_size(i)
 		chip.tickets = g.players[i].tickets.size()
+		var turns: Array = bot_log.get(i, [])
+		chip.last_move = turns.back() if not turns.is_empty() else []
+		if i != HUMAN:
+			var who := i
+			_on_tap(chip, func() -> void: _show_moves(who))
 		chip.score = g.players[i].score
 		chip.active = i == g.current and g.phase != "over"
 		score_box.add_child(chip)
