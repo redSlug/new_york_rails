@@ -79,15 +79,15 @@ func _draw_move(font: Font, x: float, baseline: float, fs: int, max_x: float) ->
 				draw_rect(Rect2(cx, baseline - sq + 1, sq, sq), Color(1, 1, 1, 0.7), false, 1.0)
 				cx += sq + 5
 			"down":
-				draw_rect(Rect2(cx, baseline - sq + 1, sq, sq), Color(0.25, 0.32, 0.42))
-				draw_rect(Rect2(cx, baseline - sq + 1, sq, sq), Color(1, 1, 1, 0.5), false, 1.0)
-				draw_string(font, Vector2(cx + 1.5, baseline), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 2, Color(1, 1, 1, 0.8))
+				draw_rect(Rect2(cx, baseline - sq + 1, sq, sq), MapView.CARD_COLORS.gray)  # a blind draw: color unknown
+				draw_rect(Rect2(cx, baseline - sq + 1, sq, sq), Color(1, 1, 1, 0.7), false, 1.0)
+				draw_string(font, Vector2(cx + 2.0, baseline), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 2, Color(0, 0, 0, 0.7))
 				cx += sq + 5
 			_:
 				var text := ""
 				match e.kind:
 					"claim": text = "route +%d" % e.points
-					"tickets": text = "tickets +%d" % e.kept
+					"tickets": text = "+%d tickets" % e.kept
 					_: text = "passed"
 				draw_string(font, Vector2(cx, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, max_x - cx, fs, Color(1, 1, 1, 0.9))
 				cx += font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 6

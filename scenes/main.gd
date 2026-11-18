@@ -786,13 +786,36 @@ func _log_move(pi: int, event: Dictionary, new_turn: bool) -> void:
 	bot_log[pi] = turns
 
 
-func _describe_event(e: Dictionary) -> String:
+# A small colored square, like a card: its real color for a face-up draw, gray for a blind one.
+func _swatch(color: Color) -> PanelContainer:
+	var sw := PanelContainer.new()
+	sw.custom_minimum_size = Vector2(22, 22)
+	var sb := _box(color)
+	sb.border_color = Color(1, 1, 1, 0.7)
+	sb.set_border_width_all(1)
+	sw.add_theme_stylebox_override("panel", sb)
+	return sw
+
+
+# One bot move as a row of parts: swatch + words for cards, plain words for the rest.
+func _event_parts(e: Dictionary) -> Array:
 	match e.kind:
-		"up": return "took a face-up wild" if e.color == GameState.WILD else "took a face-up %s card" % e.color
-		"down": return "drew a card from the deck"
-		"claim": return "claimed %s – %s (+%d)" % [e.a, e.b, e.points]
-		"tickets": return "kept %d ticket%s" % [e.kept, "" if e.kept == 1 else "s"]
-	return "passed"
+		"up":
+			var wild: bool = e.color == GameState.WILD
+			return [_swatch(MapView.CARD_COLORS.get(e.color, MapView.CARD_COLORS.gray)), _plain("Took a face-up wild" if wild else "Took face-up %s" % e.color)]
+		"down":
+			return [_swatch(MapView.CARD_COLORS.gray), _plain("Drew from the deck (color hidden)")]
+		"claim":
+			return [_plain("Claimed %s – %s (+%d)" % [e.a, e.b, e.points])]
+		"tickets":
+			return [_plain("Took %d ticket%s" % [e.kept, "" if e.kept == 1 else "s"])]
+	return [_plain("Passed")]
+
+
+func _plain(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	return l
 
 
 # Tap a player's pill: their last few turns, newest first.
@@ -809,15 +832,18 @@ func _show_moves(pi: int) -> void:
 	if turns.is_empty():
 		box.add_child(_section("Nothing yet."))
 	for k in range(turns.size() - 1, -1, -1):
-		var parts: Array = []
+		var row := HFlowContainer.new()  # wraps on a narrow phone
+		row.add_theme_constant_override("h_separation", 6)
+		row.custom_minimum_size = Vector2(minf(420.0, last_dp.x - 90.0), 0)
+		row.add_child(_plain("•"))
+		var first := true
 		for e in turns[k]:
-			parts.append(_describe_event(e))
-		var l := Label.new()
-		var sentence: String = " + ".join(parts)
-		l.text = "•  " + sentence.left(1).to_upper() + sentence.substr(1)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.custom_minimum_size = Vector2(minf(420.0, last_dp.x - 90.0), 0)
-		box.add_child(l)
+			if not first:
+				row.add_child(_plain("+"))
+			first = false
+			for part in _event_parts(e):
+				row.add_child(part)
+		box.add_child(row)
 	var back := Button.new()
 	back.text = "Close"
 	back.pressed.connect(_close_overlay)
