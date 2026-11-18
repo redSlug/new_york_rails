@@ -915,7 +915,18 @@ func _show_my_tickets() -> void:
 	title.add_theme_font_size_override("font_size", 22)
 	box.add_child(title)
 	box.add_child(_section("Pinned tickets are drawn on the map. Tap the word on the right to pin or unpin."))
-	for tk in g.players[HUMAN].tickets:
+	# The list scrolls inside its own fixed-height area, so the title above and Close below never leave the screen.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.scroll_deadzone = 8
+	scroll.get_v_scroll_bar().custom_minimum_size.x = 16  # a wide bar to drag, in case a swipe on a button doesn't scroll
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	scroll.add_child(list)
+	box.add_child(scroll)
+	var kept: Array = g.players[HUMAN].tickets
+	for tk in kept:
 		var key := MapView.ticket_key(tk)
 		var col: Color = MapView.TICKET_COLORS[int(tk.get("ci", 0)) % MapView.TICKET_COLORS.size()]
 		var done := g.is_connected_by(HUMAN, tk.a, tk.b)
@@ -942,7 +953,9 @@ func _show_my_tickets() -> void:
 			_close_overlay()
 			_show_my_tickets())
 		row.add_child(state)
-		box.add_child(row)
+		list.add_child(row)
+	var room := last_dp.y - _inset().x - _inset().z - 190.0  # what is left once the title, hint and Close button are placed
+	scroll.custom_minimum_size = Vector2(maxf(minf(440.0, last_dp.x - 90.0), 200.0), clampf(kept.size() * 46.0, 60.0, maxf(room, 120.0)))
 	var back := Button.new()
 	back.text = "Close"
 	back.pressed.connect(_close_overlay)
