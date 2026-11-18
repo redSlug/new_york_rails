@@ -37,7 +37,8 @@ var holding := false  # your second draw just ended the turn: the face-up cards 
 var side: VBoxContainer
 var draw_button: Button
 var tickets_button: Button
-var zoom_grid: GridContainer
+var lines_button: Button  # phones: hide or show all your ticket lines on the map
+var my_tickets_button: Button  # phones: opens the per-ticket list
 var tray: PanelContainer
 var restart_button: Button
 var quit_button: Button
@@ -188,9 +189,6 @@ func _build_ui() -> void:
 	tickets_button.pressed.connect(_on_tickets)
 	_tint_button(tickets_button, Color("8e24aa"))
 	side.add_child(tickets_button)
-	zoom_grid = GridContainer.new()
-	zoom_grid.columns = 2
-	side.add_child(zoom_grid)
 	var hide_all_button := Button.new()
 	hide_all_button.text = "Map only"
 	hide_all_button.tooltip_text = "Hide the bars and buttons, leaving just the map"
@@ -198,6 +196,20 @@ func _build_ui() -> void:
 	hide_all_button.focus_mode = Control.FOCUS_NONE
 	hide_all_button.pressed.connect(_set_hide_all.bind(true))
 	side.add_child(hide_all_button)
+	lines_button = Button.new()
+	lines_button.text = "Hide lines"
+	lines_button.tooltip_text = "Hide or show all your ticket lines on the map"
+	lines_button.custom_minimum_size = Vector2(0, 34)
+	lines_button.focus_mode = Control.FOCUS_NONE
+	lines_button.pressed.connect(func() -> void: _set_all_lines(_lines_hidden()))
+	side.add_child(lines_button)
+	my_tickets_button = Button.new()
+	my_tickets_button.text = "My tickets"
+	my_tickets_button.tooltip_text = "Choose which of your tickets are drawn on the map"
+	my_tickets_button.custom_minimum_size = Vector2(0, 34)
+	my_tickets_button.focus_mode = Control.FOCUS_NONE
+	my_tickets_button.pressed.connect(_show_my_tickets)
+	side.add_child(my_tickets_button)
 	side_peek = Button.new()  # what is left of the side column when it is hidden
 	side_peek.text = "Show UI"
 	side_peek.custom_minimum_size = Vector2(84, 40)
@@ -293,12 +305,8 @@ func _apply_layout() -> void:
 	var top_row: HBoxContainer = top_frame.get_child(0)
 	top_row.alignment = BoxContainer.ALIGNMENT_BEGIN if compact else BoxContainer.ALIGNMENT_CENTER
 	top_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if compact else _panel_style(Color(0.1, 0.14, 0.19, 0.95)))
-	if was != compact:  # move the zoom buttons between the map's corner and the side column
-		var from: Node = map_view.controls if compact else zoom_grid
-		var to: Node = zoom_grid if compact else map_view.controls
-		for b in from.get_children():
-			from.remove_child(b)
-			to.add_child(b)
+	map_view.controls.visible = not compact  # on a phone the ticket-line buttons live in the side column instead
+	if was != compact:
 		bar_height = 0.0
 	insets = _read_insets() if compact else Vector4.ZERO
 	_place_map()
@@ -861,6 +869,65 @@ func _show_moves(pi: int) -> void:
 		_on_tap(node, _close_overlay)
 
 
+func _lines_hidden() -> bool:  # true when none of your ticket lines are showing
+	for tk in g.players[HUMAN].tickets:
+		if not map_view.hidden_tickets.has(MapView.ticket_key(tk)):
+			return false
+	return true
+
+
+func _sync_lines_button() -> void:
+	var none: bool = g.players[HUMAN].tickets.is_empty()
+	lines_button.disabled = none
+	my_tickets_button.disabled = none
+	lines_button.text = "Show lines" if _lines_hidden() and not none else "Hide lines"
+
+
+func _set_all_lines(show: bool) -> void:
+	for tk in g.players[HUMAN].tickets:
+		var key := MapView.ticket_key(tk)
+		if show:
+			map_view.hidden_tickets.erase(key)
+		else:
+			map_view.hidden_tickets[key] = true
+	map_view.queue_redraw()
+	_refresh()  # the ticket chips and this button follow
+
+
+# "My tickets": one switch per ticket you hold, each in the color of its line on the map.
+func _show_my_tickets() -> void:
+	if overlay != null or g == null:
+		return
+	var box := _open_overlay()
+	dialog_rebuild = _show_my_tickets
+	var title := Label.new()
+	title.text = "My tickets"
+	title.add_theme_font_size_override("font_size", 22)
+	box.add_child(title)
+	box.add_child(_section("Pick which of your tickets are drawn on the map."))
+	for tk in g.players[HUMAN].tickets:
+		var key := MapView.ticket_key(tk)
+		var col: Color = MapView.TICKET_COLORS[int(tk.get("ci", 0)) % MapView.TICKET_COLORS.size()]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.add_child(_swatch(col))
+		var cb := CheckBox.new()
+		var done := g.is_connected_by(HUMAN, tk.a, tk.b)
+		cb.text = "%s → %s  (%d pts)%s" % [tk.a, tk.b, tk.points, "  ✓ done" if done else ""]
+		cb.button_pressed = not map_view.hidden_tickets.has(key)
+		cb.toggled.connect(func(_on: bool) -> void:
+			map_view.toggle_ticket(key)
+			_refresh())
+		row.add_child(cb)
+		box.add_child(row)
+	var back := Button.new()
+	back.text = "Close"
+	back.pressed.connect(_close_overlay)
+	box.add_child(back)
+	for node in overlay.get_children():
+		_on_tap(node, _close_overlay)
+
+
 func _warn(msg: String) -> void:
 	toast_label.text = msg
 	toast.visible = true
@@ -1122,6 +1189,7 @@ func _refresh() -> void:
 			tchip.set_shown(not map_view.hidden_tickets.has(tkey)))
 		ticket_row.add_child(tchip)
 	map_view.tickets = mine_tickets
+	_sync_lines_button()
 
 	var mine := g.phase == "play" and g.current == HUMAN
 	map_view.turn_color = Color.TRANSPARENT if g.phase == "over" else map_view.player_colors[g.current]
