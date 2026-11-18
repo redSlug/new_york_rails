@@ -64,7 +64,7 @@ func _ready() -> void:
 	box.position = Vector2(8, 8)
 	add_child(box)
 	controls = box
-	for spec in [["+", 1.5], ["−", 1.0 / 1.5], ["Fit", 0.0]]:
+	for spec in [["Fit", 0.0]]:  # zooming is by pinch or mouse wheel; no +/− buttons
 		var b := Button.new()
 		b.text = spec[0]
 		b.custom_minimum_size = Vector2(40, 32)
