@@ -1578,8 +1578,6 @@ func _show_ticket_dialog() -> void:
 func _show_game_over() -> void:
 	var scores := g.final_scores()
 	scores.sort_custom(func(a, b): return a.total > b.total)
-	map_view.reveal_done = true  # the map now shows every ticket you finished
-	map_view.queue_redraw()
 	var box := _open_overlay()
 	var title := Label.new()
 	if scores[0].player == HUMAN:  # "You" takes a different verb than a bot's name does
@@ -1611,10 +1609,6 @@ func _show_game_over() -> void:
 		box.add_child(l)
 		rank += 1
 	box.add_child(_suggestion())
-	var view_map := Button.new()  # look at the finished tickets on the map
-	view_map.text = "View map"
-	view_map.pressed.connect(_close_overlay)
-	box.add_child(view_map)
 	var exit_button := Button.new()
 	exit_button.text = "Quit"
 	exit_button.pressed.connect(_quit_app)

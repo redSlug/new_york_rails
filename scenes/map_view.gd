@@ -34,7 +34,6 @@ var hover := -1
 var turn_color := Color.TRANSPARENT  # border color shows whose turn it is
 var hidden_tickets := {}  # ticket key -> true; hidden from the map, toggled from its chip
 var show_tickets := true  # toggled by the Mine button (desktop) or Hide/Show pinned (phone)
-var reveal_done := false  # game over: draw every ticket you finished, pinned or not
 var mine_button: Button
 var tickets: Array = []  # your tickets: {a, b, points, color, done}
 var preview: Array = []  # tickets ticked in the choice dialog, shown before you keep them
@@ -91,10 +90,9 @@ func set_show_tickets(on: bool) -> void:
 	queue_redraw()
 
 
-# A fresh game: every ticket pinned and showing, nothing revealed.
+# A fresh game: every ticket pinned and showing.
 func reset_ticket_view() -> void:
 	hidden_tickets.clear()
-	reveal_done = false
 	set_show_tickets(true)
 
 
@@ -167,7 +165,7 @@ func _overlap_area(rect: Rect2, others: Array) -> float:
 
 # Decides where every piece of text goes so nothing overlaps: ticket badges first, then city names.
 func _update_layout(font: Font, radius: float, width: float) -> void:
-	var key := [size, label_scale, zoom, pan, g.claimed.hash() if g != null else 0, tickets.hash(), preview.hash(), show_tickets, reveal_done, claim_style, hidden_tickets.hash()]
+	var key := [size, label_scale, zoom, pan, g.claimed.hash() if g != null else 0, tickets.hash(), preview.hash(), show_tickets, claim_style, hidden_tickets.hash()]
 	if key == _layout_key:
 		return
 	_layout_key = key
@@ -205,8 +203,7 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 
 	for k in _all_tickets.size():
 		var t: Dictionary = _all_tickets[k]
-		var revealed: bool = reveal_done and t.done and k < tickets.size()  # game over: your finished tickets all show
-		if not revealed and (t.done or hidden_tickets.has(ticket_key(t)) or (k < tickets.size() and not show_tickets)):
+		if t.done or hidden_tickets.has(ticket_key(t)) or (k < tickets.size() and not show_tickets):
 			continue
 		var pa: Vector2 = dots[t.a]
 		var pb: Vector2 = dots[t.b]
