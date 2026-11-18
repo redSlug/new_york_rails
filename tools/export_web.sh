@@ -6,9 +6,10 @@ cd "$(dirname "$0")/.."
 NAME="NY Rails"
 mkdir -p web
 godot --headless --path . --export-release Web web/index.html
-python3 - "$NAME" <<'PY'
-import json, sys
+ENGINE_VERSION="$(godot --version | cut -d. -f1-3)" python3 - "$NAME" <<'PY'
+import json, os, sys
 name = sys.argv[1]
+engine_version = os.environ["ENGINE_VERSION"]
 # Android: the manifest's short_name is the label under the icon
 with open("web/index.manifest.json") as f:
     manifest = json.load(f)
@@ -39,6 +40,27 @@ patch("response = await self.fetch(event.request);", "response = await self.fetc
 patch("let cached = await cache.match(event.request);", "try {\n\t\t\t\t\treturn await fetchAndCache(event, cache, isCacheable);  // patched: network first\n\t\t\t\t} catch (e) { /* offline: fall back to the cache below */ }\n\t\t\t\tlet cached = await cache.match(event.request);")
 patch("event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES)));", "self.skipWaiting();  // patched: a new version takes over without waiting for old windows to close\n\tevent.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES)));")
 patch("event.waitUntil(caches.keys().then(", "event.waitUntil(self.clients.claim());  // patched\n\tevent.waitUntil(caches.keys().then(")
+# The engine (index.wasm, ~10 MB over the wire) only changes with the Godot version, but the host re-stamps every
+# file on each deploy, so without this the phone downloads it again after every deploy. Keep it in a cache of its own,
+# named after the Godot version, that survives the per-deploy cache rotation.
+patch("const isCacheable = ", """if (local === 'index.wasm') {  // patched: the engine is cached until the Godot version changes
+			event.respondWith((async () => {
+				const engine = await caches.open('engine-' + ENGINE_VERSION);
+				const hit = await engine.match(event.request);
+				if (hit) {
+					return hit;
+				}
+				const response = await fetch(event.request);
+				if (response.ok) {
+					await engine.put(event.request, response.clone());
+				}
+				return response;
+			})());
+			return;
+		}
+		const isCacheable = """)
+patch("FULL_CACHE.map((name) => cache.match(name))", "FULL_CACHE.filter((name) => name !== 'index.wasm').map((name) => cache.match(name))")  # the engine lives in its own cache now
+patch("const CACHE_PREFIX =", "const ENGINE_VERSION = '%s';  // patched\nconst CACHE_PREFIX =" % engine_version)
 with open("web/index.service.worker.js", "w") as f:
     f.write(sw)
 PY
