@@ -241,5 +241,32 @@ func _init() -> void:
 	check(HighScore.format_time(45) == "45s" and HighScore.format_time(450) == "7m 30s" and HighScore.format_time(3900) == "1h 05m", "time formatting")
 	DirAccess.remove_absolute(HighScore.path)
 
+	# Saved game: round-trips exactly, and play carries on identically from the copy
+	SavedGame.path = "user://test_savegame.dat"
+	SavedGame.clear()
+	check(SavedGame.load_game().is_empty(), "no save yet")
+	var sg := GameState.new(["A", "B", "C"], 7)
+	sg.keep_tickets([0, 1])
+	sg.keep_tickets([0, 1])
+	sg.keep_tickets([0, 1])
+	sg.phase = "play"
+	sg.current = 0
+	Bot.take_turn(sg)
+	SavedGame.save(sg, {"elapsed": 42})
+	var loaded := SavedGame.load_game()
+	check(not loaded.is_empty() and loaded.extra.elapsed == 42, "save loads")
+	var cp: GameState = loaded.game
+	check(cp.to_dict() == sg.to_dict(), "loaded game matches the saved one")
+	check(cp.claimed.keys() == sg.claimed.keys() and cp.players[0].tickets == sg.players[0].tickets, "claims and tickets survive")
+	for i in 12:
+		Bot.take_turn(sg)
+		Bot.take_turn(cp)
+	check(cp.to_dict() == sg.to_dict(), "a resumed game plays on identically (deck order and rng restored)")
+	cp.phase = "over"
+	SavedGame.save(cp, {})
+	check(SavedGame.load_game().is_empty(), "a finished game is not resumed")
+	SavedGame.clear()
+	check(not FileAccess.file_exists(SavedGame.path), "clear removes the save")
+
 	print("tests done, failures: ", failures)
 	quit(1 if failures > 0 else 0)

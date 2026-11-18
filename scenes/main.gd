@@ -94,7 +94,8 @@ func _ready() -> void:
 	add_child(poll)
 	poll.start()
 	_apply_layout()
-	_show_setup()
+	if not _resume_game():
+		_show_setup()
 
 
 # ---- UI construction ----
@@ -756,6 +757,41 @@ func _start_game(bots: int) -> void:
 	_advance()
 
 
+# Writes the game in progress to disk (or deletes the save once it's over), so it survives the browser or phone dropping the page.
+func _save_game() -> void:
+	if g == null:
+		return
+	if g.phase == "over":
+		SavedGame.clear()
+		return
+	SavedGame.save(g, {
+		"player_colors": map_view.player_colors, "claim_style": map_view.claim_style,
+		"elapsed": (Time.get_ticks_msec() - game_started_msec) / 1000,
+	})
+
+
+# Picks up a saved game, if there is one. Returns whether it did.
+func _resume_game() -> bool:
+	var saved := SavedGame.load_game()
+	if saved.is_empty():
+		return false
+	var extra: Dictionary = saved.extra
+	var colors = extra.get("player_colors", [])
+	if typeof(colors) != TYPE_ARRAY or colors.size() < saved.game.players.size():
+		SavedGame.clear()
+		return false
+	game_id += 1
+	g = saved.game
+	game_started_msec = Time.get_ticks_msec() - int(extra.get("elapsed", 0)) * 1000
+	map_view.reset_view()
+	map_view.claim_style = int(extra.get("claim_style", 0))
+	map_view.player_colors = colors
+	map_view.g = g
+	busy = false
+	_advance()
+	return true
+
+
 func _warn(msg: String) -> void:
 	toast_label.text = msg
 	toast.visible = true
@@ -961,6 +997,7 @@ func _draw_tickets() -> void:
 # ---- Refresh ----
 
 func _refresh() -> void:
+	_save_game()
 	for c in score_box.get_children():
 		score_box.remove_child(c)
 		c.queue_free()

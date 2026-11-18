@@ -43,6 +43,46 @@ func _init(player_names: Array, seed_value: int = 0) -> void:
 	_offer_tickets(3, 2)
 
 
+## Everything needed to pick the game up again, as plain data (see SavedGame).
+func to_dict() -> Dictionary:
+	return {
+		"players": players.duplicate(true), "current": current, "claimed": claimed.duplicate(),
+		"train_deck": train_deck.duplicate(), "discard": discard.duplicate(), "face_up": face_up.duplicate(),
+		"ticket_deck": ticket_deck.duplicate(true), "pending_tickets": pending_tickets.duplicate(true),
+		"min_keep": min_keep, "phase": phase, "draws_this_turn": draws_this_turn, "end_remaining": end_remaining,
+		"turn_count": turn_count, "rng_seed": rng.seed, "rng_state": rng.state,
+	}
+
+
+## The game saved by to_dict, or null if the data doesn't look right.
+static func from_dict(d: Dictionary) -> GameState:
+	for key in ["players", "current", "claimed", "train_deck", "discard", "face_up", "ticket_deck", "pending_tickets", "min_keep", "phase", "draws_this_turn", "end_remaining", "turn_count", "rng_seed", "rng_state"]:
+		if not d.has(key):
+			return null
+	var names: Array = []
+	for p in d.players:
+		if typeof(p) != TYPE_DICTIONARY or not TRAINS_BY_PLAYERS.has(d.players.size()):
+			return null
+		names.append(p.name)
+	var g := GameState.new(names, 0)
+	g.players = d.players
+	g.current = d.current
+	g.claimed = d.claimed
+	g.train_deck = d.train_deck
+	g.discard = d.discard
+	g.face_up = d.face_up
+	g.ticket_deck = d.ticket_deck
+	g.pending_tickets = d.pending_tickets
+	g.min_keep = d.min_keep
+	g.phase = d.phase
+	g.draws_this_turn = d.draws_this_turn
+	g.end_remaining = d.end_remaining
+	g.turn_count = d.turn_count
+	g.rng.seed = d.rng_seed
+	g.rng.state = d.rng_state
+	return g
+
+
 func _build_deck() -> void:
 	for c in MapData.COLORS:
 		for i in 12:
