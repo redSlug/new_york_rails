@@ -445,8 +445,12 @@ func _show_about() -> void:
 	title.text = "About"
 	title.add_theme_font_size_override("font_size", 24)
 	box.add_child(title)
-	var ver := Label.new()
-	ver.text = "Build (commit): " + Version.BUILD
+	var ver := Button.new()  # tap to copy the hash, so it can be pasted into a message
+	ver.text = "Build (commit): %s\ntap to copy" % Version.BUILD
+	ver.custom_minimum_size = Vector2(0, 52)
+	ver.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(Version.BUILD)
+		ver.text = "Build (commit): %s\ncopied!" % Version.BUILD)
 	box.add_child(ver)
 	var back := Button.new()
 	back.text = "Back"
