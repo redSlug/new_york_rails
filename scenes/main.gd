@@ -33,6 +33,7 @@ var compact := false  # phone-sized window: the map fills the screen, controls f
 var tray_shift := Vector2.ZERO  # how far the player has dragged the tray from its home spot
 var tray_drag := {"down": false}
 var tray_open := false  # the face-up cards panel (compact only)
+var holding := false  # your second draw just ended the turn: the face-up cards stay on screen a moment so you can see the replacement
 var side: VBoxContainer
 var draw_button: Button
 var tickets_button: Button
@@ -935,6 +936,14 @@ func _on_face_up(i: int) -> void:
 	if err != "":
 		_warn(err)
 		return
+	if g.current != HUMAN and g.phase == "play":  # that was your second draw: let the new face-up card sink in before the bots move
+		var my_game := game_id
+		holding = true
+		_refresh()
+		await get_tree().create_timer(1.0).timeout
+		holding = false
+		if my_game != game_id:
+			return  # a new game was started meanwhile
 	_advance()
 
 
@@ -1089,7 +1098,7 @@ func _rebuild_bar() -> void:
 	ticket_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_FILL
 	draw_button.disabled = not live
 	tickets_button.disabled = not live or g.draws_this_turn > 0 or g.ticket_deck.is_empty()
-	if not live:
+	if not live and not holding:
 		tray_open = false
 	var market := VBoxContainer.new()
 	var row := HBoxContainer.new()
@@ -1138,7 +1147,7 @@ func _rebuild_bar() -> void:
 	# It only ever grows, so the map doesn't jump when the bar's height wobbles.
 	bar_height = maxf(bar_height, bar_frame.get_combined_minimum_size().y)
 	_place_map()
-	_rebuild_tray(live)
+	_rebuild_tray(live or holding)
 
 
 # The face-up cards and the deck, in a tray above the bottom strip. Stays open between your two draws.
@@ -1163,7 +1172,7 @@ func _rebuild_tray(live_now := true) -> void:
 	for c in tray.get_children():
 		tray.remove_child(c)
 		c.queue_free()
-	var live := live_now and g != null and g.phase == "play" and g.current == HUMAN and g.pending_tickets.is_empty()
+	var live := (live_now and g != null and g.phase == "play" and g.current == HUMAN and g.pending_tickets.is_empty()) or holding
 	tray.visible = compact and tray_open and live
 	if not tray.visible:
 		return
@@ -1175,10 +1184,11 @@ func _rebuild_tray(live_now := true) -> void:
 		var card: String = g.face_up[i]
 		var b := _card_button(card if card != "" else "gray", "★" if card == GameState.WILD else "")
 		b.custom_minimum_size = Vector2(54, 68)
-		b.disabled = card == ""
+		b.disabled = card == "" or holding
 		b.pressed.connect(_on_face_up.bind(i))
 		row.add_child(b)
 	var deck := _card_button("gray", "DECK\n%d" % (g.train_deck.size() + g.discard.size()))
+	deck.disabled = holding
 	deck.custom_minimum_size = Vector2(70, 68)
 	deck.add_theme_font_size_override("font_size", 13)
 	deck.pressed.connect(_on_deck)
