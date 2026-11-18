@@ -7,6 +7,7 @@ const TRAINS_BY_PLAYERS := {2: 40, 3: 36, 4: 33, 5: 30}
 const WILD := "wild"
 const END_TRAINS := 2
 const MAX_TURNS := 250
+const TICKET_COLOR_COUNT := 8  # size of MapView.TICKET_COLORS
 
 var players: Array = []  # each: {name, hand:{color:int}, trains, tickets:[], score}
 var current := 0
@@ -134,7 +135,26 @@ func _offer_tickets(count: int, keep: int) -> void:
 	pending_tickets = []
 	for i in mini(count, ticket_deck.size()):
 		pending_tickets.append(ticket_deck.pop_back())
+	_assign_ticket_colors()
 	min_keep = mini(keep, pending_tickets.size())
+
+
+# Each offered ticket gets a color index ("ci") that sticks to it from the offer dialog through
+# the chip row and the map, so unticking one never recolors the others. Prefers colors the
+# player doesn't already hold on a kept ticket.
+func _assign_ticket_colors() -> void:
+	var used := {}
+	for t in players[current].tickets:
+		used[t.get("ci", -1)] = true
+	var free: Array = []
+	for c in TICKET_COLOR_COUNT:
+		if not used.has(c):
+			free.append(c)
+	for c in TICKET_COLOR_COUNT:
+		if used.has(c):
+			free.append(c)  # palette exhausted: reuse
+	for i in pending_tickets.size():
+		pending_tickets[i]["ci"] = free[i % free.size()]
 
 
 func draw_tickets() -> String:

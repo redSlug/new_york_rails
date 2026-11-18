@@ -956,7 +956,7 @@ func _refresh() -> void:
 	var mine_tickets := []
 	for k in g.players[HUMAN].tickets.size():
 		var tk: Dictionary = g.players[HUMAN].tickets[k]
-		var col: Color = MapView.TICKET_COLORS[k % MapView.TICKET_COLORS.size()]
+		var col: Color = MapView.TICKET_COLORS[int(tk.get("ci", k)) % MapView.TICKET_COLORS.size()]
 		var done := g.is_connected_by(HUMAN, tk.a, tk.b)
 		mine_tickets.append({"a": tk.a, "b": tk.b, "points": tk.points, "color": col, "done": done})
 		var tchip := TicketChip.new()
@@ -1263,10 +1263,9 @@ func _show_ticket_dialog() -> void:
 	var update := func() -> void:
 		var n := 0
 		var shown: Array = []
-		var existing: int = g.players[HUMAN].tickets.size()  # kept tickets color first, like the chips
 		for i in boxes.size():
 			var on: bool = boxes[i].button_pressed
-			var col: Color = MapView.TICKET_COLORS[(existing + n) % MapView.TICKET_COLORS.size()]
+			var col: Color = MapView.TICKET_COLORS[int(g.pending_tickets[i].ci) % MapView.TICKET_COLORS.size()]  # fixed per ticket
 			var sb := _box(Color(col, 0.18 if on else 0.0))
 			sb.border_color = col if on else Color(1, 1, 1, 0.25)
 			frames[i].add_theme_stylebox_override("panel", sb)

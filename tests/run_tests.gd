@@ -152,6 +152,17 @@ func _init() -> void:
 	check(g.keep_tickets([1]) == "" and g.current == 1, "keep ends turn")
 	check(g.ticket_deck.size() == before - 1, "returned tickets go back to the deck")
 
+	# Ticket colors are fixed per ticket: distinct within an offer, and they survive keeping
+	g = play_state()
+	g.draw_tickets()
+	var cis: Array = g.pending_tickets.map(func(t): return t.ci)
+	check(cis[0] != cis[1] and cis[1] != cis[2] and cis[0] != cis[2], "offered tickets get distinct colors")
+	g.keep_tickets([1, 2])
+	check(g.players[0].tickets[0].ci == cis[1] and g.players[0].tickets[1].ci == cis[2], "kept tickets keep their offered colors")
+	g.current = 0
+	g.draw_tickets()
+	check(not g.pending_tickets.any(func(t): return t.ci == cis[1] or t.ci == cis[2]), "new offers avoid colors already held")
+
 	# End game trigger: trigger player plus everyone else gets a last turn
 	g = play_state(3)
 	g.players[0].trains = 2
