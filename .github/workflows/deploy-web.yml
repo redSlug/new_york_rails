@@ -40,6 +40,9 @@ jobs:
           mkdir -p ~/.local/share/godot/export_templates
           mv templates ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
 
+      - name: Stamp build version
+        run: sed -i "s/const BUILD := \"dev\"/const BUILD := \"${GITHUB_SHA::7}\"/" core/version.gd
+
       - name: Import and test
         run: |
           godot --headless --import

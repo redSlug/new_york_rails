@@ -425,6 +425,12 @@ func _show_menu() -> void:
 			_close_overlay()
 			spec[1].call())
 		box.add_child(b)
+	var ver := Label.new()
+	ver.text = "Build " + Version.BUILD
+	ver.add_theme_font_size_override("font_size", 12)
+	ver.modulate = Color(1, 1, 1, 0.5)
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(ver)
 
 
 func _panel_style(color: Color) -> StyleBoxFlat:
