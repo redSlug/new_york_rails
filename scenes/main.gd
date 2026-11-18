@@ -189,6 +189,22 @@ func _build_ui() -> void:
 	tickets_button.pressed.connect(_on_tickets)
 	_tint_button(tickets_button, Color("8e24aa"))
 	side.add_child(tickets_button)
+	lines_button = Button.new()
+	lines_button.text = "Hide pinned"
+	lines_button.tooltip_text = "Hide or show the lines of your pinned tickets"
+	lines_button.custom_minimum_size = Vector2(0, 34)
+	lines_button.focus_mode = Control.FOCUS_NONE
+	lines_button.pressed.connect(func() -> void:
+		map_view.set_show_tickets(not map_view.show_tickets)
+		_sync_lines_button())
+	my_tickets_button = Button.new()
+	my_tickets_button.text = "Pin tickets"
+	my_tickets_button.tooltip_text = "Choose which tickets are pinned to the map"
+	my_tickets_button.custom_minimum_size = Vector2(0, 34)
+	my_tickets_button.focus_mode = Control.FOCUS_NONE
+	my_tickets_button.pressed.connect(_show_my_tickets)
+	side.add_child(my_tickets_button)
+	side.add_child(lines_button)
 	var hide_all_button := Button.new()
 	hide_all_button.text = "Map only"
 	hide_all_button.tooltip_text = "Hide the bars and buttons, leaving just the map"
@@ -196,20 +212,6 @@ func _build_ui() -> void:
 	hide_all_button.focus_mode = Control.FOCUS_NONE
 	hide_all_button.pressed.connect(_set_hide_all.bind(true))
 	side.add_child(hide_all_button)
-	lines_button = Button.new()
-	lines_button.text = "Show all lines"
-	lines_button.tooltip_text = "Bring back all your ticket lines on the map"
-	lines_button.custom_minimum_size = Vector2(0, 34)
-	lines_button.focus_mode = Control.FOCUS_NONE
-	lines_button.pressed.connect(_set_all_lines.bind(true))
-	side.add_child(lines_button)
-	my_tickets_button = Button.new()
-	my_tickets_button.text = "My tickets"
-	my_tickets_button.tooltip_text = "Choose which of your tickets are drawn on the map"
-	my_tickets_button.custom_minimum_size = Vector2(0, 34)
-	my_tickets_button.focus_mode = Control.FOCUS_NONE
-	my_tickets_button.pressed.connect(_show_my_tickets)
-	side.add_child(my_tickets_button)
 	side_peek = Button.new()  # what is left of the side column when it is hidden
 	side_peek.text = "Show UI"
 	side_peek.custom_minimum_size = Vector2(84, 40)
@@ -742,6 +744,7 @@ func _start_game(bots: int) -> void:
 	map_view.player_colors = colors
 	g = GameState.new(names, randi())
 	bot_log = {}
+	map_view.reset_ticket_view()
 	map_view.g = g
 	busy = false
 	_advance()
@@ -757,6 +760,7 @@ func _save_game() -> void:
 	SavedGame.save(g, {
 		"player_colors": map_view.player_colors, "claim_style": map_view.claim_style,
 		"elapsed": (Time.get_ticks_msec() - game_started_msec) / 1000, "bot_log": bot_log,
+		"unpinned": map_view.hidden_tickets.keys(), "show_pinned": map_view.show_tickets,
 	})
 
 
@@ -779,6 +783,12 @@ func _resume_game() -> bool:
 	map_view.g = g
 	var log = extra.get("bot_log", {})
 	bot_log = log if typeof(log) == TYPE_DICTIONARY else {}
+	map_view.reset_ticket_view()
+	var unpinned = extra.get("unpinned", [])
+	if typeof(unpinned) == TYPE_ARRAY:
+		for key in unpinned:
+			map_view.hidden_tickets[str(key)] = true
+	map_view.set_show_tickets(bool(extra.get("show_pinned", true)))
 	busy = false
 	_advance()
 	return true
@@ -869,68 +879,63 @@ func _show_moves(pi: int) -> void:
 		_on_tap(node, _close_overlay)
 
 
-func _shown_count() -> int:  # how many of your ticket lines are on the map
+# Pinned = not in hidden_tickets. A ticket you have finished is never pinned.
+func _pinned_count() -> int:
 	var n := 0
 	for tk in g.players[HUMAN].tickets:
-		if not map_view.hidden_tickets.has(MapView.ticket_key(tk)):
+		if not g.is_connected_by(HUMAN, tk.a, tk.b) and not map_view.hidden_tickets.has(MapView.ticket_key(tk)):
+			n += 1
+	return n
+
+
+func _open_ticket_count() -> int:
+	var n := 0
+	for tk in g.players[HUMAN].tickets:
+		if not g.is_connected_by(HUMAN, tk.a, tk.b):
 			n += 1
 	return n
 
 
 func _sync_lines_button() -> void:
-	var tix: Array = g.players[HUMAN].tickets
-	if compact and not tix.is_empty() and _shown_count() == 0:  # the map never goes without a line: bring the first back
-		map_view.hidden_tickets.erase(MapView.ticket_key(tix[0]))
-		map_view.queue_redraw()
-	lines_button.disabled = tix.is_empty() or _shown_count() == tix.size()
-	my_tickets_button.disabled = tix.is_empty()
+	lines_button.text = "Hide pinned" if map_view.show_tickets else "Show pinned"
+	lines_button.disabled = _pinned_count() == 0  # nothing pinned: nothing to show or hide
+	lines_button.tooltip_text = "Pin a ticket first" if lines_button.disabled else "Hide or show the lines of your pinned tickets"
+	my_tickets_button.disabled = _open_ticket_count() == 0
 
 
-func _set_all_lines(show: bool) -> void:
-	for tk in g.players[HUMAN].tickets:
-		var key := MapView.ticket_key(tk)
-		if show:
-			map_view.hidden_tickets.erase(key)
-		else:
-			map_view.hidden_tickets[key] = true
-	map_view.queue_redraw()
-	_refresh()  # the ticket chips and this button follow
-
-
-# "My tickets": each ticket you hold, in its line color, with a word on the right for whether it is on the map.
-# Tap the word to skip a ticket or show it again; at least one always stays shown.
+# "Pin tickets": each ticket you hold, in its line color, with a word on the right: Pinned or Unpinned.
+# New tickets start pinned; a finished ticket is no longer pinnable.
 func _show_my_tickets() -> void:
 	if overlay != null or g == null:
 		return
 	var box := _open_overlay()
 	dialog_rebuild = _show_my_tickets
 	var title := Label.new()
-	title.text = "My tickets"
+	title.text = "Pin tickets"
 	title.add_theme_font_size_override("font_size", 22)
 	box.add_child(title)
-	box.add_child(_section("Tap Showing or Skipped to choose which tickets are drawn on the map. At least one always stays on."))
-	var only_one := _shown_count() <= 1
+	box.add_child(_section("Pinned tickets are drawn on the map. Tap the word on the right to pin or unpin."))
 	for tk in g.players[HUMAN].tickets:
 		var key := MapView.ticket_key(tk)
 		var col: Color = MapView.TICKET_COLORS[int(tk.get("ci", 0)) % MapView.TICKET_COLORS.size()]
-		var shown := not map_view.hidden_tickets.has(key)
+		var done := g.is_connected_by(HUMAN, tk.a, tk.b)
+		var pinned := not map_view.hidden_tickets.has(key) and not done
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
+		row.modulate = Color(1, 1, 1, 0.45) if done else Color.WHITE  # finished: greyed out
 		row.add_child(_swatch(col))
 		var l := Label.new()
-		var done := g.is_connected_by(HUMAN, tk.a, tk.b)
-		l.text = "%s → %s  (%d pts)%s" % [tk.a, tk.b, tk.points, "  ✓" if done else ""]
+		l.text = "%s → %s  (%d pts)" % [tk.a, tk.b, tk.points]
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size = Vector2(150, 0)
 		row.add_child(l)
 		var state := Button.new()  # the far-right word
-		state.text = "Showing" if shown else "Skipped"
-		state.custom_minimum_size = Vector2(92, 36)
-		state.modulate = Color.WHITE if shown else Color(1, 1, 1, 0.55)
-		if shown and only_one:
-			state.disabled = true  # the last line on the map can't be skipped
-			state.tooltip_text = "At least one ticket line stays on the map"
+		state.text = "Done ✓" if done else ("Pinned" if pinned else "Unpinned")
+		state.custom_minimum_size = Vector2(96, 36)
+		state.disabled = done
+		if not done and not pinned:
+			state.modulate = Color(1, 1, 1, 0.6)
 		state.pressed.connect(func() -> void:
 			map_view.toggle_ticket(key)
 			_refresh()
@@ -1194,6 +1199,8 @@ func _refresh() -> void:
 		var tk: Dictionary = g.players[HUMAN].tickets[k]
 		var col: Color = MapView.TICKET_COLORS[int(tk.get("ci", k)) % MapView.TICKET_COLORS.size()]
 		var done := g.is_connected_by(HUMAN, tk.a, tk.b)
+		if done:
+			map_view.hidden_tickets[MapView.ticket_key(tk)] = true  # finishing a ticket unpins it
 		mine_tickets.append({"a": tk.a, "b": tk.b, "points": tk.points, "color": col, "done": done})
 		var tchip := TicketChip.new()
 		tchip.color = col
@@ -1203,8 +1210,8 @@ func _refresh() -> void:
 		var tkey := MapView.ticket_key(tk)
 		tchip.set_shown(not map_view.hidden_tickets.has(tkey))
 		tchip.clicked.connect(func():
-			if compact and not map_view.hidden_tickets.has(tkey) and _shown_count() <= 1:
-				_warn("At least one ticket line stays on the map")
+			if done:
+				_warn("Finished tickets can't be pinned")
 				return
 			map_view.toggle_ticket(tkey)
 			tchip.set_shown(not map_view.hidden_tickets.has(tkey))
@@ -1552,6 +1559,8 @@ func _show_ticket_dialog() -> void:
 func _show_game_over() -> void:
 	var scores := g.final_scores()
 	scores.sort_custom(func(a, b): return a.total > b.total)
+	map_view.reveal_done = true  # the map now shows every ticket you finished
+	map_view.queue_redraw()
 	var box := _open_overlay()
 	var title := Label.new()
 	if scores[0].player == HUMAN:  # "You" takes a different verb than a bot's name does
@@ -1583,6 +1592,10 @@ func _show_game_over() -> void:
 		box.add_child(l)
 		rank += 1
 	box.add_child(_suggestion())
+	var view_map := Button.new()  # look at the finished tickets on the map
+	view_map.text = "View map"
+	view_map.pressed.connect(_close_overlay)
+	box.add_child(view_map)
 	var exit_button := Button.new()
 	exit_button.text = "Quit"
 	exit_button.pressed.connect(_quit_app)
