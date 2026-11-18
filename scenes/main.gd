@@ -438,6 +438,16 @@ func _show_about() -> void:
 		DisplayServer.clipboard_set(Version.BUILD)
 		ver.text = "Build (commit): %s\ncopied!" % Version.BUILD)
 	box.add_child(ver)
+	if OS.has_feature("web"):  # force the newest deploy: drop the stored copies of the game and reload
+		var reload := Button.new()
+		reload.text = "Reload latest version"
+		reload.custom_minimum_size = Vector2(0, 44)
+		reload.pressed.connect(func() -> void:
+			reload.text = "Reloading…"
+			reload.disabled = true
+			_reload_latest())
+		box.add_child(reload)
+		box.add_child(_section("Your saved game and scores are kept."))
 	var back := Button.new()
 	back.text = "Back"
 	var go_back := func() -> void:
@@ -447,6 +457,22 @@ func _show_about() -> void:
 	box.add_child(back)
 	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
 		_on_tap(node, go_back)
+
+
+# Web only: refetch the game's files past every cache, remove the service worker and its stored copies
+# (the big engine file is kept, it only changes with the Godot version), then reload the page.
+func _reload_latest() -> void:
+	JavaScriptBridge.eval("""(async function () {
+		try {
+			var files = ['index.html', 'index.js', 'index.pck', 'index.service.worker.js', 'index.manifest.json'];
+			await Promise.all(files.map(function (f) { return fetch(f, {cache: 'reload'}).catch(function () {}); }));
+			var regs = await navigator.serviceWorker.getRegistrations();
+			for (var r of regs) { await r.unregister(); }
+			var keys = await caches.keys();
+			for (var k of keys) { if (k.indexOf('engine-') !== 0) { await caches.delete(k); } }
+		} catch (e) {}
+		location.reload();
+	})()""")
 
 
 func _panel_style(color: Color) -> StyleBoxFlat:
