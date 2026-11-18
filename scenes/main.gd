@@ -925,7 +925,8 @@ func _show_my_tickets() -> void:
 	list.add_theme_constant_override("separation", 6)
 	scroll.add_child(list)
 	box.add_child(scroll)
-	var kept: Array = g.players[HUMAN].tickets
+	var kept: Array = g.players[HUMAN].tickets.filter(func(t): return not g.is_connected_by(HUMAN, t.a, t.b))
+	kept.append_array(g.players[HUMAN].tickets.filter(func(t): return g.is_connected_by(HUMAN, t.a, t.b)))  # finished ones last
 	for tk in kept:
 		var key := MapView.ticket_key(tk)
 		var col: Color = MapView.TICKET_COLORS[int(tk.get("ci", 0)) % MapView.TICKET_COLORS.size()]
