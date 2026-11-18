@@ -431,6 +431,9 @@ func _show_menu() -> void:
 			_close_overlay()
 			spec[1].call())
 		grid.add_child(b)
+	# a tap anywhere that isn't a button (the dimmed background, the panel's empty space) closes the menu
+	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
+		_on_tap(node, _close_overlay)
 
 
 func _show_about() -> void:
