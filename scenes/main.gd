@@ -328,6 +328,7 @@ func _set_hide_all(on: bool) -> void:
 	if picker_panel != null and is_instance_valid(picker_panel):
 		picker_panel.visible = not on
 	_place_map()
+	_rebuild_tray()
 	await get_tree().process_frame  # the map has its new size by now, so fit it to the space
 	map_view.reset_view()
 
@@ -1240,7 +1241,7 @@ func _rebuild_tray(live_now := true) -> void:
 		tray.remove_child(c)
 		c.queue_free()
 	var live := (live_now and g != null and g.phase == "play" and g.current == HUMAN and g.pending_tickets.is_empty()) or holding
-	tray.visible = compact and tray_open and live
+	tray.visible = compact and tray_open and live and not hide_all  # "Map only" hides it too
 	if not tray.visible:
 		return
 	_place_tray()
