@@ -925,8 +925,13 @@ func _show_my_tickets() -> void:
 	list.add_theme_constant_override("separation", 6)
 	scroll.add_child(list)
 	box.add_child(scroll)
-	var kept: Array = g.players[HUMAN].tickets.filter(func(t): return not g.is_connected_by(HUMAN, t.a, t.b))
-	kept.append_array(g.players[HUMAN].tickets.filter(func(t): return g.is_connected_by(HUMAN, t.a, t.b)))  # finished ones last
+	# Order: unpinned (still open) first, then pinned, then finished ones last.
+	var all: Array = g.players[HUMAN].tickets
+	var open_unpinned := func(t) -> bool: return not g.is_connected_by(HUMAN, t.a, t.b) and map_view.hidden_tickets.has(MapView.ticket_key(t))
+	var open_pinned := func(t) -> bool: return not g.is_connected_by(HUMAN, t.a, t.b) and not map_view.hidden_tickets.has(MapView.ticket_key(t))
+	var kept: Array = all.filter(open_unpinned)
+	kept.append_array(all.filter(open_pinned))
+	kept.append_array(all.filter(func(t): return g.is_connected_by(HUMAN, t.a, t.b)))
 	for tk in kept:
 		var key := MapView.ticket_key(tk)
 		var col: Color = MapView.TICKET_COLORS[int(tk.get("ci", 0)) % MapView.TICKET_COLORS.size()]
