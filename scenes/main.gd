@@ -328,8 +328,7 @@ func _apply_layout() -> void:
 	top_row.alignment = BoxContainer.ALIGNMENT_BEGIN if compact else BoxContainer.ALIGNMENT_CENTER
 	top_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if compact else _panel_style(Color(0.1, 0.14, 0.19, 0.95)))
 	map_view.controls.visible = not compact  # on a phone the ticket-line buttons live in the side column instead
-	if was != compact:
-		bar_height = 0.0
+	bar_height = 0.0  # re-measured by _refresh() below; a spike from an odd intermediate size must not stick
 	insets = _read_insets() if compact else Vector4.ZERO
 	_place_map()
 	if g != null:
@@ -403,6 +402,8 @@ func _place_map() -> void:
 	map_view.offset_right = (right + 8.0) if compact else 0.0
 	map_view.offset_top = (inset.x if top else inset.x + top_frame.get_combined_minimum_size().y + 8.0) if compact else top_frame.get_combined_minimum_size().y + 14.0
 	map_view.offset_bottom = -inset.z if bottom else -(bar_height + 12.0 + inset.z)
+	if compact and last_dp.y - (map_view.offset_top - map_view.offset_bottom) < last_dp.y * 0.4:
+		map_view.offset_bottom = -maxf(inset.z, 0.0)  # the map keeps at least 40% of the height instead of shrinking to a sliver
 	map_view.queue_redraw()
 
 
@@ -1438,7 +1439,8 @@ func _rebuild_bar() -> void:
 
 	# The map ends where the bottom strip begins, so the strip never covers it.
 	# It only ever grows, so the map doesn't jump when the bar's height wobbles.
-	bar_height = maxf(bar_height, bar_frame.get_combined_minimum_size().y)
+	var max_bar := last_dp.y * 0.45 if compact else INF  # even a glitchy reading can't take more than 45% of the height
+	bar_height = minf(maxf(bar_height, bar_frame.get_combined_minimum_size().y), max_bar)
 	_place_map()
 	_rebuild_tray(live or holding)
 
