@@ -20,7 +20,7 @@ var bar: HBoxContainer
 var overlay: Control = null
 var ticket_overlay: Control = null  # the ticket picker lives apart from `overlay`, so the menu can open over it without losing your choices
 var busy := false
-const BREAK_HOURS := [1, 2, 3]  # the break reminder appears when the last 24 hours of play reaches each of these
+const BREAK_HOURS := [1, 2, 3]  # the break reminder appears when today's play (since midnight) reaches each of these
 const BREAK_REPEAT := 600  # past the last of those, again for every 10 more minutes played
 var next_break_at := -1  # the 24-hour play total, in seconds, that brings the next reminder; worked out at the first check
 var break_check := 0.0
@@ -57,12 +57,21 @@ const LOG_TURNS := 5
 var game_id := 0  # bumped on restart so a stale bot loop exits
 
 
-# Seconds played in the last 24 hours: finished games from the log, plus the game in progress (not logged until it ends).
-func _day_seconds() -> int:
-	var total := HighScore.played_within(1)
+# Seconds of the game in progress, which is not in the saved log until it ends or is left.
+func _game_seconds() -> int:
 	if g != null and g.phase != "over":
-		total += (Time.get_ticks_msec() - game_started_msec) / 1000
-	return total
+		return (Time.get_ticks_msec() - game_started_msec) / 1000
+	return 0
+
+
+# Seconds played today (since midnight): the saved log plus the game in progress.
+func _today_seconds() -> int:
+	return HighScore.played_today() + _game_seconds()
+
+
+# Seconds played in the last `days` days: the saved log plus the game in progress.
+func _played_seconds(days: int) -> int:
+	return HighScore.played_within(days) + _game_seconds()
 
 
 # A game that is left unfinished (new game, quit) still counts toward screen time. The clock restarts so nothing is counted twice.
@@ -90,7 +99,7 @@ func _process(delta: float) -> void:
 	if break_check < 1.0:
 		return
 	break_check = 0.0
-	var total := _day_seconds()
+	var total := _today_seconds()
 	if next_break_at < 0:  # first check since launch: skip hours already passed, but already past 3 hours means one is due now
 		next_break_at = total if total >= BREAK_HOURS[-1] * 3600 else _break_mark_after(total)
 	if total >= next_break_at and overlay == null:  # an open dialog makes it wait its turn
@@ -687,7 +696,7 @@ func _show_setup() -> void:
 		var exit_button := Button.new()
 		exit_button.text = "Quit"
 		exit_button.custom_minimum_size = Vector2(0 if compact else 180, 40 if not compact else 0)
-		exit_button.pressed.connect(get_tree().quit)
+		exit_button.pressed.connect(_quit_app)
 		actions.add_child(exit_button)
 
 
@@ -728,7 +737,7 @@ func _show_break_reminder() -> void:
 	msg.custom_minimum_size.x = minf(560.0, last_dp.x - 80.0) if compact else 560.0
 	box.add_child(msg)
 	var time := Label.new()
-	time.text = "Time played today: %s" % HighScore.format_time(_day_seconds())
+	time.text = "Time played today: %s" % HighScore.format_time(_today_seconds())
 	time.add_theme_font_size_override("font_size", 20 if compact else 24)
 	box.add_child(time)
 	box.add_child(_suggestion())
@@ -1717,7 +1726,7 @@ func _show_screen_time() -> void:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
 	grid.add_theme_constant_override("v_separation", 8)
-	for spec in [["Today (since midnight)", HighScore.played_today()], ["Last 24 hours", HighScore.played_within(1)], ["Last 7 days", HighScore.played_within(7)], ["Last 30 days", HighScore.played_within(30)]]:
+	for spec in [["Today", _today_seconds()], ["Last 24 hours", _played_seconds(1)], ["Last 7 days", _played_seconds(7)], ["Last 30 days", _played_seconds(30)]]:
 		var name_label := Label.new()
 		name_label.text = spec[0]
 		grid.add_child(name_label)
@@ -1725,7 +1734,8 @@ func _show_screen_time() -> void:
 		time_label.text = HighScore.format_time(spec[1])
 		grid.add_child(time_label)
 	box.add_child(grid)
-	box.add_child(_section("Finished games only; the game you are playing now counts once it ends."))
+	var now_playing := _game_seconds()
+	box.add_child(_section("Includes the game in progress (%s so far)." % HighScore.format_time(now_playing) if now_playing > 0 else "Every game counts, finished or not."))
 	var back := Button.new()
 	back.text = "Back"
 	var go_back := func() -> void:
@@ -1864,8 +1874,8 @@ func _show_leaderboard(in_game := false) -> void:
 				grid.add_child(l)
 		groups.add_child(grid)
 	box.add_child(_section("Time played:   today %s   ·   last 24 hours %s   ·   7 days %s   ·   30 days %s" % [
-		HighScore.format_time(HighScore.played_today()), HighScore.format_time(HighScore.played_within(1)),
-		HighScore.format_time(HighScore.played_within(7)), HighScore.format_time(HighScore.played_within(30))]))
+		HighScore.format_time(_today_seconds()), HighScore.format_time(_played_seconds(1)),
+		HighScore.format_time(_played_seconds(7)), HighScore.format_time(_played_seconds(30))]))
 	var back := Button.new()
 	back.text = "Back"
 	var go_back: Callable = _close_overlay if in_game else _show_setup

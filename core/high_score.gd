@@ -38,7 +38,7 @@ static func top(bots: int = 0) -> Array:
 	return []
 
 
-## Seconds spent in all finished games.
+## Seconds spent in all games, finished or not.
 static func total_seconds() -> int:
 	return _load().get_value("stats", "seconds", 0)
 
@@ -52,7 +52,7 @@ static func clear_board() -> void:
 	cfg.save(path)
 
 
-## Seconds played in games that finished within the last `days` days (at most LOG_DAYS).
+## Seconds played in the last `days` days (at most LOG_DAYS): finished games and games left unfinished.
 static func played_within(days: int, now: int = 0) -> int:
 	var when := now if now > 0 else int(Time.get_unix_time_from_system())
 	var total := 0
@@ -62,7 +62,7 @@ static func played_within(days: int, now: int = 0) -> int:
 	return total
 
 
-## Seconds played in games that finished since midnight, in the device's current time zone.
+## Seconds played since midnight, in the device's current time zone.
 static func played_today(now: int = 0) -> int:
 	var when := now if now > 0 else int(Time.get_unix_time_from_system())
 	var offset: int = Time.get_time_zone_from_system().bias * 60  # minutes east of UTC, in seconds
