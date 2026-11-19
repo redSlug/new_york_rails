@@ -1722,26 +1722,59 @@ func _show_screen_time() -> void:
 func _confirm_clear_board(in_game: bool) -> void:
 	var box := _open_overlay()
 	dialog_rebuild = _confirm_clear_board.bind(in_game)
+	var count := HighScore.top().size()
 	var title := Label.new()
 	title.text = "Clear the leaderboard?"
 	title.add_theme_font_size_override("font_size", 22)
 	box.add_child(title)
-	box.add_child(_section("All saved scores are deleted. Your screen time stays."))
+	box.add_child(_section("This deletes all %d saved score%s. Your screen time stays." % [count, "" if count == 1 else "s"]))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	var yes := Button.new()
-	yes.text = "Clear"
-	yes.custom_minimum_size = Vector2(140, 48)
-	yes.pressed.connect(func() -> void:
-		HighScore.clear_board()
-		_show_leaderboard(in_game))
-	row.add_child(yes)
-	var no := Button.new()
+	var no := Button.new()  # the safe choice comes first
 	no.text = "Cancel"
 	no.custom_minimum_size = Vector2(140, 48)
 	no.pressed.connect(_show_leaderboard.bind(in_game))
 	row.add_child(no)
+	var yes := Button.new()
+	yes.text = "Clear…"
+	yes.custom_minimum_size = Vector2(140, 48)
+	yes.pressed.connect(_confirm_clear_board_again.bind(in_game))
+	row.add_child(yes)
 	box.add_child(row)
+
+
+# The second, slower check: the Clear button stays dead for a few seconds.
+func _confirm_clear_board_again(in_game: bool) -> void:
+	var box := _open_overlay()
+	dialog_rebuild = _confirm_clear_board_again.bind(in_game)
+	var title := Label.new()
+	title.text = "Are you sure?!"
+	title.add_theme_font_size_override("font_size", 26)
+	title.add_theme_color_override("font_color", Color("ff6b5e"))
+	box.add_child(title)
+	box.add_child(_section("This cannot be undone. Every score is gone for good."))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var no := Button.new()
+	no.text = "No, keep my scores"
+	no.custom_minimum_size = Vector2(200, 48)
+	no.pressed.connect(_show_leaderboard.bind(in_game))
+	row.add_child(no)
+	var yes := Button.new()
+	yes.custom_minimum_size = Vector2(200, 48)
+	yes.disabled = true
+	yes.pressed.connect(func() -> void:
+		HighScore.clear_board()
+		_show_leaderboard(in_game))
+	row.add_child(yes)
+	box.add_child(row)
+	for left in range(3, -1, -1):
+		if not is_instance_valid(yes):
+			return
+		yes.text = "Yes, clear it (%d)" % left if left > 0 else "Yes, clear it"
+		yes.disabled = left > 0
+		if left > 0:
+			await get_tree().create_timer(1.0).timeout
 
 
 func _show_leaderboard(in_game := false) -> void:
