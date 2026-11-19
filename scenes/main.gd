@@ -1743,35 +1743,49 @@ func _confirm_clear_board(in_game: bool) -> void:
 	box.add_child(row)
 
 
-# The second, slower check: the Clear button stays dead for a few seconds.
+# The second, slower check: the "Yes" button stays dead for a few seconds.
 func _confirm_clear_board_again(in_game: bool) -> void:
-	var box := _open_overlay()
 	dialog_rebuild = _confirm_clear_board_again.bind(in_game)
+	_slow_confirm("This cannot be undone. Every score is gone for good.", "No, keep my scores", "Yes, clear it",
+		_show_leaderboard.bind(in_game),
+		func() -> void:
+			HighScore.clear_board()
+			_show_leaderboard(in_game))
+
+
+func _confirm_leaderboard_quit(in_game: bool) -> void:
+	dialog_rebuild = _confirm_leaderboard_quit.bind(in_game)
+	_slow_confirm("The game will close.", "No, stay", "Yes, quit", _show_leaderboard.bind(in_game), _quit_app)
+
+
+# An "Are you sure?!" dialog whose Yes button is greyed out for 3 seconds, with the safe No first.
+func _slow_confirm(message: String, no_text: String, yes_text: String, on_no: Callable, on_yes: Callable) -> void:
+	var rebuild := dialog_rebuild
+	var box := _open_overlay()
+	dialog_rebuild = rebuild
 	var title := Label.new()
 	title.text = "Are you sure?!"
 	title.add_theme_font_size_override("font_size", 26)
 	title.add_theme_color_override("font_color", Color("ff6b5e"))
 	box.add_child(title)
-	box.add_child(_section("This cannot be undone. Every score is gone for good."))
+	box.add_child(_section(message))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	var no := Button.new()
-	no.text = "No, keep my scores"
+	no.text = no_text
 	no.custom_minimum_size = Vector2(200, 48)
-	no.pressed.connect(_show_leaderboard.bind(in_game))
+	no.pressed.connect(on_no)
 	row.add_child(no)
 	var yes := Button.new()
 	yes.custom_minimum_size = Vector2(200, 48)
 	yes.disabled = true
-	yes.pressed.connect(func() -> void:
-		HighScore.clear_board()
-		_show_leaderboard(in_game))
+	yes.pressed.connect(on_yes)
 	row.add_child(yes)
 	box.add_child(row)
 	for left in range(3, -1, -1):
 		if not is_instance_valid(yes):
 			return
-		yes.text = "Yes, clear it (%d)" % left if left > 0 else "Yes, clear it"
+		yes.text = "%s (%d)" % [yes_text, left] if left > 0 else yes_text
 		yes.disabled = left > 0
 		if left > 0:
 			await get_tree().create_timer(1.0).timeout
@@ -1846,7 +1860,7 @@ func _show_leaderboard(in_game := false) -> void:
 		box.add_child(clear)
 	var quit := Button.new()
 	quit.text = "Quit"
-	quit.pressed.connect(_quit_app)
+	quit.pressed.connect(_confirm_leaderboard_quit.bind(in_game))
 	box.add_child(quit)
 	box.add_child(_suggestion())
 	box.add_child(_section("or tap anywhere to go back"))
