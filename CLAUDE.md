@@ -1,7 +1,40 @@
 # New York Rails
 
-Godot 4 project. Run tests with `godot --headless --path . --script tests/run_tests.gd`.
+A train-route-building board game set in New York City neighborhoods. You play against 1–4 bots. Built with Godot 4 (4.7.2). Runs on desktop and as a web app / PWA on phones.
 
 ## Commits
 
 - After every commit, state the commit hash (short form, with the subject) in your reply, so it can be checked against the version running in the app.
+
+## Run and test
+
+- Run: `./play.sh` (or `godot --path .`). The game starts fullscreen on desktop (F11 toggles). In the Godot editor, turn off "Embed Game on Next Play" so F5 opens a real window.
+- Tests: `godot --headless --path . --script tests/run_tests.gd`. Run `godot --headless --path . --import` once after adding new `class_name` scripts. They cover the rules engine, check the map for crossing or overlapping routes, and simulate 30 full five-bot games.
+
+## Layout
+
+- `core/map_data.gd`: neighborhoods on a subway-map-style schematic grid, and tickets. Routes are generated so they never cross or overlap; tests enforce it.
+- `core/game_state.gd`: the rules engine. No UI code.
+- `core/bot.gd`: bot AI.
+- `core/high_score.gd`: leaderboard and screen time, saved in `user://highscore.cfg` (`ConfigFile`): `[player]` name, `[stats]` total seconds plus a log of `[unix time, seconds]` per game (kept 30 days), `[board]` top 10 per number of bots. Unfinished games are logged too.
+- `core/saved_game.gd`: the game in progress, in `user://savegame.dat`, so it survives the phone dropping the page.
+- `scenes/main.gd`, `scenes/map_view.gd`: the UI.
+
+## Phone / web
+
+- `tools/export_web.sh` exports to `web/` (needs the 4.7.2 export templates) and sets the home-screen name to "NY Rails". A GitHub Action (`.github/workflows/deploy-web.yml`, needs the `PLAY_DEPLOY_KEY` secret) publishes it to https://redslug.github.io/new_york_rails_play/ on every push to `main`.
+- Windows under 1000 px wide get the phone layout: map fills the screen, buttons down the right edge, pinch to zoom.
+- It is meant to be installed from the browser's "Add to Home screen" so it runs fullscreen and landscape. The web menu says so and has no Full screen button.
+- The web version keeps scores and screen time per browser.
+
+## Not implemented yet
+
+Double routes, undo, sound, and visual polish.
+
+## To do
+
+- Cache-busting web deploys: give each exported build new file names so browsers never show a stale copy (right now a hard refresh may be needed after an update).
+
+## Nice to have
+
+- Export and import the leaderboard, so scores can move between devices.
