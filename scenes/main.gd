@@ -582,10 +582,16 @@ func _show_setup() -> void:
 	if compact and OS.has_feature("web"):
 		# On a phone the on-screen keyboard covers most of the page, so the text box can't be seen while typing.
 		# Ask with the browser's own prompt instead, which stays visible above the keyboard.
-		name_edit.focus_entered.connect(func() -> void:
-			name_edit.release_focus()
+		# The tap that dismisses the prompt can land on the box again, so ignore taps for a moment afterwards.
+		name_edit.focus_mode = Control.FOCUS_NONE
+		var last_prompt := [-10000]
+		name_edit.gui_input.connect(func(ev: InputEvent) -> void:
+			var tapped: bool = (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed)
+			if not tapped or Time.get_ticks_msec() - last_prompt[0] < 1000:
+				return
 			var js := "prompt('Your name', %s)" % JSON.stringify(name_edit.text)
 			var answer = JavaScriptBridge.eval(js)
+			last_prompt[0] = Time.get_ticks_msec()
 			if answer is String:
 				name_edit.text = (answer as String).strip_edges().substr(0, NAME_LENGTH)
 				setup_name = name_edit.text.strip_edges())
