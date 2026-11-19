@@ -428,7 +428,7 @@ func _show_menu() -> void:
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
-	for spec in [["Keep playing", _close_overlay], ["Full screen", _toggle_fullscreen], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about]]:
+	for spec in [["Keep playing", _close_overlay],["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about]]:
 		var b := Button.new()
 		b.text = spec[0]
 		b.custom_minimum_size = Vector2(150, 44)
@@ -437,6 +437,8 @@ func _show_menu() -> void:
 			_close_overlay()
 			spec[1].call())
 		grid.add_child(b)
+	if OS.has_feature("web"):
+		box.add_child(_section("Works best installed: use your browser's Add to Home screen."))
 	var quit_row := Button.new()  # under the menu grid, on the web too (there it ends on the "you can close this" screen)
 	quit_row.text = "Quit"
 	quit_row.custom_minimum_size = Vector2(150, 44)

@@ -56,4 +56,4 @@ Double routes, undo, sound, and visual polish.
 
 - Runs in a browser: `tools/export_web.sh` exports to `web/` (needs the 4.7.2 export templates) and sets the home-screen name to "NY Rails". Published at https://redslug.github.io/new_york_rails_play/ by a GitHub Action on every push to `main` (`.github/workflows/deploy-web.yml`; needs the `PLAY_DEPLOY_KEY` secret).
 - Windows under 1000 px wide get the phone layout: map fills the screen, buttons down the right edge, pinch to zoom.
-- On a phone, use the browser menu → "Add to Home screen" / "Install app", then open it from the icon: it runs fullscreen and landscape with no browser bar (it is a PWA). There is also a Full screen button in the in-game menu.
+- On a phone, use the browser menu → "Add to Home screen" / "Install app", then open it from the icon: it runs fullscreen and landscape with no browser bar (it is a PWA). The web menu has a note suggesting this and no Full screen button (F11 still toggles on desktop).
