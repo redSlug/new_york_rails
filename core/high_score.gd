@@ -89,16 +89,24 @@ static func best() -> Dictionary:
 	return {} if board.is_empty() else board[0]
 
 
-## Records a finished game. Returns its place among the finishes against the same number of bots (1 = new record),
-## or 0 if it didn't make that group's top 10. A tie ranks below the earlier finish with the same score.
-static func submit(score: int, bots: int, name: String = "", opponents: Array = [], seconds: int = 0, now: int = 0) -> int:
-	var cfg := _load()  # keep the saved name
-	cfg.set_value("stats", "seconds", total_seconds() + seconds)  # every finished game counts, even off the board
+## Adds `seconds` of play to the screen-time totals without touching the board (a game that was quit or abandoned).
+## Returns the loaded config with the totals set, for submit() to carry on with; it is saved here too.
+static func log_time(seconds: int, now: int = 0) -> ConfigFile:
+	var cfg := _load()  # keep the saved name and board
+	cfg.set_value("stats", "seconds", total_seconds() + seconds)
 	var when := now if now > 0 else int(Time.get_unix_time_from_system())
 	var log: Array = cfg.get_value("stats", "log", [])  # [unix time finished, seconds] per game, kept for LOG_DAYS
 	log = log.filter(func(entry): return entry[0] > when - LOG_DAYS * DAY)
 	log.append([when, seconds])
 	cfg.set_value("stats", "log", log)
+	cfg.save(path)
+	return cfg
+
+
+## Records a finished game. Returns its place among the finishes against the same number of bots (1 = new record),
+## or 0 if it didn't make that group's top 10. A tie ranks below the earlier finish with the same score.
+static func submit(score: int, bots: int, name: String = "", opponents: Array = [], seconds: int = 0, now: int = 0) -> int:
+	var cfg := log_time(seconds, now)  # every finished game counts, even off the board
 	var all := top()
 	var group := top(bots)
 	var rank := group.size() + 1

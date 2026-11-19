@@ -229,6 +229,9 @@ func _init() -> void:
 		HighScore.submit(100 + i, 1, "p", [], 10)
 	HighScore.submit(1, 1, "low", [], 7)
 	check(HighScore.total_seconds() == 120 + 120 + 7, "time counts even when the score misses the board")
+	var board_before := HighScore.top().size()
+	HighScore.log_time(45)
+	check(HighScore.total_seconds() == 120 + 120 + 7 + 45 and HighScore.top().size() == board_before, "logged time counts without touching the board")
 	var d := HighScore.DAY
 	DirAccess.remove_absolute(HighScore.path)
 	HighScore.submit(1, 1, "a", [], 100, 100 * d)

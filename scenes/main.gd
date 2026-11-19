@@ -65,6 +65,17 @@ func _day_seconds() -> int:
 	return total
 
 
+# A game that is left unfinished (new game, quit) still counts toward screen time. The clock restarts so nothing is counted twice.
+func _log_unfinished_game() -> void:
+	if g == null or g.phase == "over":  # a finished game was logged when it ended
+		return
+	var seconds := (Time.get_ticks_msec() - game_started_msec) / 1000
+	if seconds > 0:
+		HighScore.log_time(seconds)
+	game_started_msec = Time.get_ticks_msec()
+	_save_game()  # so a resumed game doesn't bring the logged time back
+
+
 # The next total that brings a reminder: the next whole hour in BREAK_HOURS, or 10 minutes further on once past them.
 func _break_mark_after(total: int) -> int:
 	for h in BREAK_HOURS:
@@ -408,9 +419,7 @@ func _show_menu() -> void:
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
-	for spec in [["Keep playing", _close_overlay], ["Full screen", _toggle_fullscreen], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about], ["Quit", _confirm_quit]]:
-		if spec[0] == "Quit" and not _can_quit():
-			continue
+	for spec in [["Keep playing", _close_overlay], ["Full screen", _toggle_fullscreen], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about]]:
 		var b := Button.new()
 		b.text = spec[0]
 		b.custom_minimum_size = Vector2(150, 44)
@@ -419,6 +428,13 @@ func _show_menu() -> void:
 			_close_overlay()
 			spec[1].call())
 		grid.add_child(b)
+	var quit_row := Button.new()  # under the menu grid, on the web too (there it ends on the "you can close this" screen)
+	quit_row.text = "Quit"
+	quit_row.custom_minimum_size = Vector2(150, 44)
+	quit_row.pressed.connect(func() -> void:
+		_close_overlay()
+		_confirm_quit())
+	box.add_child(quit_row)
 	# a tap anywhere that isn't a button (the dimmed background, the panel's empty space) closes the menu
 	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
 		_on_tap(node, _close_overlay)
@@ -537,6 +553,7 @@ func _card_button(card: String, text: String) -> Button:
 # ---- Game flow ----
 
 func _show_setup() -> void:
+	_log_unfinished_game()  # "New game" abandons the one in progress
 	game_id += 1  # stops any bot loop still running
 	busy = false
 	var box := _open_overlay()
@@ -682,6 +699,7 @@ func _can_quit() -> bool:
 
 # A page can't close itself, so on the web Quit tries anyway and otherwise says it is safe to leave.
 func _quit_app() -> void:
+	_log_unfinished_game()
 	if not OS.has_feature("web"):
 		get_tree().quit()
 		return
@@ -745,7 +763,7 @@ func _confirm_quit() -> void:
 	var yes := Button.new()
 	yes.text = "Quit"
 	yes.custom_minimum_size = Vector2(140, 48)
-	yes.pressed.connect(get_tree().quit)
+	yes.pressed.connect(_quit_app)
 	row.add_child(yes)
 	var no := Button.new()
 	no.text = "Keep playing"
