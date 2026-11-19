@@ -1755,27 +1755,49 @@ func _show_leaderboard(in_game := false) -> void:
 	var board := HighScore.top()
 	if board.is_empty():
 		box.add_child(_section("No finished games yet."))
-	var grid := GridContainer.new()
-	grid.columns = 6
-	grid.add_theme_constant_override("h_separation", 18)
-	grid.add_theme_constant_override("v_separation", 6)
-	for heading in ["#", "Player", "Score", "Played against", "Time", "Date"]:
-		var h := Label.new()
-		h.text = heading
-		h.modulate = Color(1, 1, 1, 0.6)
-		grid.add_child(h)
-	for i in board.size():
-		var e: Dictionary = board[i]
-		var vs: String
-		if e.get("opponents", []).is_empty():  # entries saved before opponent names were kept
-			vs = "%d bot%s" % [e.bots, "" if e.bots == 1 else "s"]
-		else:
-			vs = ", ".join(e.opponents)
-		for cell in ["%d" % (i + 1), e.get("name", "") if e.get("name", "") != "" else "You", "%d" % e.score, vs, HighScore.format_time(e.seconds) if e.has("seconds") else "—", e.get("date", "")]:
-			var l := Label.new()
-			l.text = cell
-			grid.add_child(l)
-	box.add_child(grid)
+	# The finishes scroll inside their own fixed-height area, so the title above and the buttons below stay on screen.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.scroll_deadzone = 8
+	scroll.get_v_scroll_bar().custom_minimum_size.x = 16
+	scroll.custom_minimum_size = Vector2(0, minf(380.0, maxf(120.0, last_dp.y * 0.45)) if compact else 400.0)
+	var groups := VBoxContainer.new()
+	groups.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	groups.add_theme_constant_override("separation", 14)
+	scroll.add_child(groups)
+	box.add_child(scroll)
+	var bot_counts: Array = []  # one group per number of bots played against, fewest first
+	for e in board:
+		if not bot_counts.has(e.bots):
+			bot_counts.append(e.bots)
+	bot_counts.sort()
+	for n in bot_counts:
+		var group_title := _section("Against %d bot%s   (top %d)" % [n, "" if n == 1 else "s", HighScore.MAX_ENTRIES])
+		groups.add_child(group_title)
+		var grid := GridContainer.new()
+		grid.columns = 6
+		grid.add_theme_constant_override("h_separation", 18)
+		grid.add_theme_constant_override("v_separation", 6)
+		for heading in ["#", "Player", "Score", "Played against", "Time", "Date"]:
+			var h := Label.new()
+			h.text = heading
+			h.modulate = Color(1, 1, 1, 0.6)
+			grid.add_child(h)
+		var place := 0
+		for e in board:
+			if e.bots != n:
+				continue
+			place += 1
+			var vs: String
+			if e.get("opponents", []).is_empty():  # entries saved before opponent names were kept
+				vs = "%d bot%s" % [e.bots, "" if e.bots == 1 else "s"]
+			else:
+				vs = ", ".join(e.opponents)
+			for cell in ["%d" % place, e.get("name", "") if e.get("name", "") != "" else "You", "%d" % e.score, vs, HighScore.format_time(e.seconds) if e.has("seconds") else "—", e.get("date", "")]:
+				var l := Label.new()
+				l.text = cell
+				grid.add_child(l)
+		groups.add_child(grid)
 	box.add_child(_section("Time played:   today %s   ·   last 24 hours %s   ·   7 days %s   ·   30 days %s" % [
 		HighScore.format_time(HighScore.played_today()), HighScore.format_time(HighScore.played_within(1)),
 		HighScore.format_time(HighScore.played_within(7)), HighScore.format_time(HighScore.played_within(30))]))

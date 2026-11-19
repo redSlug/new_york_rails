@@ -2,7 +2,7 @@ class_name HighScore
 extends RefCounted
 ## The human player's top finishes, kept in Godot's per-user data folder so they survive restarts.
 
-const MAX_ENTRIES := 5
+const MAX_ENTRIES := 10  # per group: the finishes against the same number of bots
 const DAY := 86400
 const LOG_DAYS := 30
 
@@ -27,10 +27,12 @@ static func save_name(name: String) -> void:
 	cfg.save(path)
 
 
-static func top() -> Array:
+## Every kept finish, best score first. With `bots` > 0, only the finishes against that many bots.
+static func top(bots: int = 0) -> Array:
 	var cfg := _load()
 	if cfg.has_section_key("board", "entries"):
-		return cfg.get_value("board", "entries").slice(0, MAX_ENTRIES)  # boards saved when it held 10 show only the best
+		var all: Array = cfg.get_value("board", "entries")
+		return all if bots <= 0 else all.filter(func(e): return e.bots == bots)
 	if cfg.has_section_key("best", "score"):  # the single record saved before there was a leaderboard
 		return [{"name": "", "score": cfg.get_value("best", "score"), "bots": cfg.get_value("best", "bots", 0), "date": ""}]
 	return []
@@ -87,8 +89,8 @@ static func best() -> Dictionary:
 	return {} if board.is_empty() else board[0]
 
 
-## Records a finished game. Returns its place on the board (1 = new record), or 0 if it didn't make the top 5.
-## A tie ranks below the earlier finish with the same score.
+## Records a finished game. Returns its place among the finishes against the same number of bots (1 = new record),
+## or 0 if it didn't make that group's top 10. A tie ranks below the earlier finish with the same score.
 static func submit(score: int, bots: int, name: String = "", opponents: Array = [], seconds: int = 0, now: int = 0) -> int:
 	var cfg := _load()  # keep the saved name
 	cfg.set_value("stats", "seconds", total_seconds() + seconds)  # every finished game counts, even off the board
@@ -97,17 +99,29 @@ static func submit(score: int, bots: int, name: String = "", opponents: Array = 
 	log = log.filter(func(entry): return entry[0] > when - LOG_DAYS * DAY)
 	log.append([when, seconds])
 	cfg.set_value("stats", "log", log)
-	var board := top()
-	var rank := board.size() + 1
-	for i in board.size():
-		if score > board[i].score:
+	var all := top()
+	var group := top(bots)
+	var rank := group.size() + 1
+	for i in group.size():
+		if score > group[i].score:
 			rank = i + 1
 			break
 	if rank > MAX_ENTRIES:
 		cfg.save(path)
 		return 0
-	board.insert(rank - 1, {"name": name, "score": score, "bots": bots, "opponents": opponents, "seconds": seconds, "date": Time.get_date_string_from_system()})
-	board = board.slice(0, MAX_ENTRIES)
-	cfg.set_value("board", "entries", board)
+	var entry := {"name": name, "score": score, "bots": bots, "opponents": opponents, "seconds": seconds, "date": Time.get_date_string_from_system()}
+	var at := all.size()  # insert before the first entry of this group that it beats, else after the last entry that beats or ties it
+	for i in all.size():
+		if score > all[i].score:
+			at = i
+			break
+	all.insert(at, entry)
+	var kept: Array = []
+	var seen := {}  # entries per group
+	for e in all:
+		seen[e.bots] = seen.get(e.bots, 0) + 1
+		if seen[e.bots] <= MAX_ENTRIES:
+			kept.append(e)
+	cfg.set_value("board", "entries", kept)
 	cfg.save(path)
 	return rank
