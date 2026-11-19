@@ -579,6 +579,16 @@ func _show_setup() -> void:
 	name_edit.text_changed.connect(func(t: String) -> void: setup_name = t.strip_edges())
 	setup_name = name_edit.text.strip_edges()
 	left.add_child(name_edit)
+	if compact and OS.has_feature("web"):
+		# On a phone the on-screen keyboard covers most of the page, so the text box can't be seen while typing.
+		# Ask with the browser's own prompt instead, which stays visible above the keyboard.
+		name_edit.focus_entered.connect(func() -> void:
+			name_edit.release_focus()
+			var js := "prompt('Your name', %s)" % JSON.stringify(name_edit.text)
+			var answer = JavaScriptBridge.eval(js)
+			if answer is String:
+				name_edit.text = (answer as String).strip_edges().substr(0, NAME_LENGTH)
+				setup_name = name_edit.text.strip_edges())
 	var color_heading := _section("Your color")
 	left.add_child(color_heading)
 	var color_row := HBoxContainer.new()
