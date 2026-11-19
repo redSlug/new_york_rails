@@ -592,6 +592,9 @@ func _show_setup() -> void:
 			var js := "prompt('Your name', %s)" % JSON.stringify(name_edit.text)
 			var answer = JavaScriptBridge.eval(js)
 			last_prompt[0] = Time.get_ticks_msec()
+			DisplayServer.virtual_keyboard_hide()
+			JavaScriptBridge.eval("if (document.activeElement) document.activeElement.blur()")  # the prompt can leave the page's hidden input focused, which keeps the keyboard up
+			get_viewport().gui_release_focus()
 			if answer is String:
 				name_edit.text = (answer as String).strip_edges().substr(0, NAME_LENGTH)
 				setup_name = name_edit.text.strip_edges())
