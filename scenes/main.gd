@@ -455,7 +455,7 @@ func _show_menu() -> void:
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
-	for spec in [["Keep playing", _close_overlay], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about], ["⚙ Settings", _show_settings]]:
+	for spec in [["New game", _show_setup], ["Keep playing", _close_overlay], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about], ["⚙ Settings", _show_settings]]:
 		var b := Button.new()
 		b.text = spec[0]
 		b.custom_minimum_size = Vector2(150, 44)
