@@ -40,6 +40,8 @@ var tickets_button: Button
 var lines_button: Button  # phones: hide or show all your ticket lines on the map
 var my_tickets_button: Button  # phones: opens the per-ticket list
 var tray: PanelContainer
+var top_actions: HBoxContainer
+var menu_top_button: Button
 var restart_button: Button
 var quit_button: Button
 var rotate_hint: Control
@@ -135,14 +137,8 @@ func _build_ui() -> void:
 	add_child(map_view)
 	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_view.route_clicked.connect(_on_route_clicked)
-	var desktop_menu := Button.new()
-	desktop_menu.text = "☰  Menu"
-	desktop_menu.custom_minimum_size = Vector2(92, 32)
-	desktop_menu.focus_mode = Control.FOCUS_NONE
-	desktop_menu.pressed.connect(_show_menu)
-	map_view.controls.add_child(desktop_menu)
 
-	# Top strip: one chip per player, and the new-game button
+	# Top strip: one chip per player, and the upper-right buttons on desktop
 	top_frame = PanelContainer.new()
 	top_frame.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.95)))
 	add_child(top_frame)
@@ -152,24 +148,39 @@ func _build_ui() -> void:
 	top_frame.offset_top = 6
 	var top_row := HBoxContainer.new()
 	top_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	top_row.add_theme_constant_override("separation", 14)
+	top_row.add_theme_constant_override("separation", 12)
 	top_frame.add_child(top_row)
 	score_box = HBoxContainer.new()
+	score_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	score_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	score_box.add_theme_constant_override("separation", 10)
 	top_row.add_child(score_box)
+	top_actions = HBoxContainer.new()
+	top_actions.alignment = BoxContainer.ALIGNMENT_END
+	top_actions.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top_actions.add_theme_constant_override("separation", 8)
+	top_row.add_child(top_actions)
 	var restart := Button.new()
 	restart_button = restart
 	restart.text = "↻"
 	restart.tooltip_text = "New game"
 	restart.custom_minimum_size = Vector2(44, 44)
 	restart.pressed.connect(_show_setup)
-	top_row.add_child(restart)
+	top_actions.add_child(restart)
 	quit_button = Button.new()
 	quit_button.text = "✕"
 	quit_button.tooltip_text = "Quit"
 	quit_button.custom_minimum_size = Vector2(44, 44)
 	quit_button.pressed.connect(_confirm_quit)
-	top_row.add_child(quit_button)
+	top_actions.add_child(quit_button)
+	menu_top_button = Button.new()
+	menu_top_button.text = "☰"
+	menu_top_button.tooltip_text = "Menu"
+	menu_top_button.custom_minimum_size = Vector2(44, 44)
+	menu_top_button.add_theme_font_size_override("font_size", 22)
+	menu_top_button.focus_mode = Control.FOCUS_NONE
+	menu_top_button.pressed.connect(_show_menu)
+	top_actions.add_child(menu_top_button)
 
 	# Bottom strip: card market and hand. Its border lights up on your turn.
 	bar_frame = PanelContainer.new()
@@ -332,11 +343,14 @@ func _apply_layout() -> void:
 	var want := Vector2i(dp) if compact else Vector2i(1440, 900)
 	if get_window().content_scale_size != want:
 		get_window().content_scale_size = want
+	top_actions.visible = not compact
 	restart_button.visible = not compact
 	quit_button.visible = not compact and _can_quit()
+	menu_top_button.visible = not compact
 	rotate_hint.visible = compact and dp.y > dp.x
 	var top_row: HBoxContainer = top_frame.get_child(0)
 	top_row.alignment = BoxContainer.ALIGNMENT_BEGIN if compact else BoxContainer.ALIGNMENT_CENTER
+	score_box.alignment = BoxContainer.ALIGNMENT_BEGIN if compact else BoxContainer.ALIGNMENT_CENTER
 	top_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if compact else _panel_style(Color(0.1, 0.14, 0.19, 0.95)))
 	map_view.controls.visible = not compact  # on a phone the ticket-line buttons live in the side column instead
 	bar_height = 0.0  # re-measured by _refresh() below; a spike from an odd intermediate size must not stick
