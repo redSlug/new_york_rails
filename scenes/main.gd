@@ -59,6 +59,7 @@ const LOG_TURNS := 5
 var game_id := 0  # bumped on restart so a stale bot loop exits
 var celebration_fx: CelebrationFx
 var last_human_claim := -1
+var game_over_place := -1
 
 
 # Seconds of the game in progress, which is not in the saved log until it ends or is left.
@@ -1031,6 +1032,7 @@ func _start_game(bots: int) -> void:
 	g = GameState.new(names, randi())
 	bot_log = {}
 	last_human_claim = -1
+	game_over_place = -1
 	if celebration_fx != null:
 		celebration_fx.clear_all()
 	map_view.reset_ticket_view()
@@ -1065,6 +1067,7 @@ func _resume_game() -> bool:
 		return false
 	game_id += 1
 	g = saved.game
+	game_over_place = -1
 	game_started_msec = Time.get_ticks_msec() - int(extra.get("elapsed", 0)) * 1000
 	map_view.reset_view()
 	map_view.claim_style = int(extra.get("claim_style", 0))
@@ -1889,6 +1892,7 @@ func _show_game_over() -> void:
 	var scores := g.final_scores()
 	scores.sort_custom(func(a, b): return a.total > b.total)
 	var box := _open_overlay()
+	dialog_rebuild = _show_game_over
 	var human_won: bool = scores[0].player == HUMAN
 	var win_style := HighScore.win_celebration()
 	if human_won and win_style != "off":
@@ -1911,14 +1915,17 @@ func _show_game_over() -> void:
 	for i in g.players.size():
 		if i != HUMAN:
 			opponents.append(g.players[i].name)
-	var place := HighScore.submit(mine, opponents.size(), g.players[HUMAN].name, opponents, (Time.get_ticks_msec() - game_started_msec) / 1000)
+	if game_over_place < 0:
+		game_over_place = HighScore.submit(mine, opponents.size(), g.players[HUMAN].name, opponents, (Time.get_ticks_msec() - game_started_msec) / 1000)
+	var place := game_over_place
 	var best_label := Label.new()
+	var top_best := HighScore.best()
 	if place == 1:
 		best_label.text = "New high score: %d!" % mine
 	elif place > 1:
 		best_label.text = "%d pts — #%d on the leaderboard" % [mine, place]
 	else:
-		best_label.text = "Your score: %d   ·   best: %d" % [mine, HighScore.best().score]
+		best_label.text = "Your score: %d" % mine if top_best.is_empty() else "Your score: %d   ·   best: %d" % [mine, top_best.score]
 	best_label.add_theme_color_override("font_color", Color("ffd400") if place > 0 else Color(1, 1, 1, 0.75))
 	box.add_child(best_label)
 	var rank := 1
@@ -1930,26 +1937,27 @@ func _show_game_over() -> void:
 		box.add_child(l)
 		rank += 1
 	box.add_child(_suggestion())
-	if human_won and win_style != "off":
-		var actions := GridContainer.new()
-		actions.columns = 2
-		actions.add_theme_constant_override("h_separation", 8)
+	var has_fanfare := human_won and win_style != "off"
+	var actions := GridContainer.new()
+	actions.columns = 3 if has_fanfare else 2
+	actions.add_theme_constant_override("h_separation", 8)
+	var board_btn := Button.new()
+	board_btn.text = "Leaderboard"
+	board_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_btn.pressed.connect(func() -> void: _show_leaderboard(true, _show_game_over))
+	actions.add_child(board_btn)
+	if has_fanfare:
 		var replay := Button.new()
 		replay.text = "✦ Replay fanfare"
 		replay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		replay.pressed.connect(func() -> void: celebration_fx.replay_victory_burst())
 		actions.add_child(replay)
-		var exit_btn := Button.new()
-		exit_btn.text = "Quit"
-		exit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		exit_btn.pressed.connect(_quit_app)
-		actions.add_child(exit_btn)
-		box.add_child(actions)
-	else:
-		var exit_button := Button.new()
-		exit_button.text = "Quit"
-		exit_button.pressed.connect(_quit_app)
-		box.add_child(exit_button)
+	var exit_btn := Button.new()
+	exit_btn.text = "Quit"
+	exit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	exit_btn.pressed.connect(_quit_app)
+	actions.add_child(exit_btn)
+	box.add_child(actions)
 
 
 func _show_screen_time() -> void:
@@ -1984,9 +1992,9 @@ func _show_screen_time() -> void:
 		_on_tap(node, go_back)
 
 
-func _confirm_clear_board(in_game: bool) -> void:
+func _confirm_clear_board(in_game: bool, on_back := Callable()) -> void:
 	var box := _open_overlay()
-	dialog_rebuild = _confirm_clear_board.bind(in_game)
+	dialog_rebuild = _confirm_clear_board.bind(in_game, on_back)
 	var count := HighScore.top().size()
 	var title := Label.new()
 	title.text = "Clear the leaderboard?"
@@ -1998,29 +2006,29 @@ func _confirm_clear_board(in_game: bool) -> void:
 	var no := Button.new()  # the safe choice comes first
 	no.text = "Cancel"
 	no.custom_minimum_size = Vector2(140, 48)
-	no.pressed.connect(_show_leaderboard.bind(in_game))
+	no.pressed.connect(_show_leaderboard.bind(in_game, on_back))
 	row.add_child(no)
 	var yes := Button.new()
 	yes.text = "Clear…"
 	yes.custom_minimum_size = Vector2(140, 48)
-	yes.pressed.connect(_confirm_clear_board_again.bind(in_game))
+	yes.pressed.connect(_confirm_clear_board_again.bind(in_game, on_back))
 	row.add_child(yes)
 	box.add_child(row)
 
 
 # The second, slower check: the "Yes" button stays dead for a few seconds.
-func _confirm_clear_board_again(in_game: bool) -> void:
-	dialog_rebuild = _confirm_clear_board_again.bind(in_game)
+func _confirm_clear_board_again(in_game: bool, on_back := Callable()) -> void:
+	dialog_rebuild = _confirm_clear_board_again.bind(in_game, on_back)
 	_slow_confirm("This cannot be undone. Every score is gone for good.", "No, keep my scores", "Yes, clear it",
-		_show_leaderboard.bind(in_game),
+		_show_leaderboard.bind(in_game, on_back),
 		func() -> void:
 			HighScore.clear_board()
-			_show_leaderboard(in_game))
+			_show_leaderboard(in_game, on_back))
 
 
-func _confirm_leaderboard_quit(in_game: bool) -> void:
-	dialog_rebuild = _confirm_leaderboard_quit.bind(in_game)
-	_slow_confirm("The game will close.", "No, stay", "Yes, quit", _show_leaderboard.bind(in_game), _quit_app)
+func _confirm_leaderboard_quit(in_game: bool, on_back := Callable()) -> void:
+	dialog_rebuild = _confirm_leaderboard_quit.bind(in_game, on_back)
+	_slow_confirm("The game will close.", "No, stay", "Yes, quit", _show_leaderboard.bind(in_game, on_back), _quit_app)
 
 
 # An "Are you sure?!" dialog whose Yes button is greyed out for 3 seconds, with the safe No first.
@@ -2056,9 +2064,9 @@ func _slow_confirm(message: String, no_text: String, yes_text: String, on_no: Ca
 			await get_tree().create_timer(1.0).timeout
 
 
-func _show_leaderboard(in_game := false) -> void:
+func _show_leaderboard(in_game := false, on_back := Callable()) -> void:
 	var box := _open_overlay()
-	dialog_rebuild = _show_leaderboard.bind(in_game)
+	dialog_rebuild = _show_leaderboard.bind(in_game, on_back)
 	box.custom_minimum_size = Vector2(minf(640.0, last_dp.x - 70.0) if compact else 640.0, 0)
 	var title := Label.new()
 	title.text = "Leaderboard"
@@ -2115,17 +2123,17 @@ func _show_leaderboard(in_game := false) -> void:
 		HighScore.format_time(_played_seconds(7)), HighScore.format_time(_played_seconds(30))]))
 	var back := Button.new()
 	back.text = "Back"
-	var go_back: Callable = _close_overlay if in_game else _show_setup
+	var go_back: Callable = on_back if on_back.is_valid() else (_close_overlay if in_game else _show_setup)
 	back.pressed.connect(go_back)
 	box.add_child(back)
 	if not board.is_empty():
 		var clear := Button.new()
 		clear.text = "Clear leaderboard"
-		clear.pressed.connect(_confirm_clear_board.bind(in_game))
+		clear.pressed.connect(_confirm_clear_board.bind(in_game, on_back))
 		box.add_child(clear)
 	var quit := Button.new()
 	quit.text = "Quit"
-	quit.pressed.connect(_confirm_leaderboard_quit.bind(in_game))
+	quit.pressed.connect(_confirm_leaderboard_quit.bind(in_game, on_back))
 	box.add_child(quit)
 	box.add_child(_suggestion())
 	box.add_child(_section("or tap anywhere to go back"))
