@@ -5,6 +5,8 @@ extends RefCounted
 const MAX_ENTRIES := 10  # per group: the finishes against the same number of bots
 const DAY := 86400
 const LOG_DAYS := 30
+const ROUTE_EFFECTS := ["off", "confetti", "sparks", "pulse"]
+const WIN_EFFECTS := ["off", "confetti", "fireworks", "parade"]
 
 static var path := "user://highscore.cfg"  # tests point this somewhere disposable
 
@@ -14,6 +16,30 @@ static func _load() -> ConfigFile:
 	var cfg := ConfigFile.new()
 	cfg.load(path)  # a missing file just leaves it empty
 	return cfg
+
+
+## Selected celebration style when claiming a route ("off", "confetti", "sparks", "pulse").
+static func route_celebration() -> String:
+	var val: String = str(_load().get_value("settings", "route_celebration", "confetti"))
+	return val if ROUTE_EFFECTS.has(val) else "confetti"
+
+
+static func set_route_celebration(style: String) -> void:
+	var cfg := _load()
+	cfg.set_value("settings", "route_celebration", style if ROUTE_EFFECTS.has(style) else "confetti")
+	cfg.save(path)
+
+
+## Selected celebration style when winning a game ("off", "confetti", "fireworks", "parade").
+static func win_celebration() -> String:
+	var val: String = str(_load().get_value("settings", "win_celebration", "confetti"))
+	return val if WIN_EFFECTS.has(val) else "confetti"
+
+
+static func set_win_celebration(style: String) -> void:
+	var cfg := _load()
+	cfg.set_value("settings", "win_celebration", style if WIN_EFFECTS.has(style) else "confetti")
+	cfg.save(path)
 
 
 ## The name the player last used, so the start screen can prefill it.

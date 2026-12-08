@@ -40,6 +40,11 @@ var preview: Array = []  # tickets ticked in the choice dialog, shown before you
 var _all_tickets: Array = []
 var flash_route := -1  # route to pulse after a bot claims it
 var flash_alpha := 0.0
+var claim_fx_route := -1  # route currently celebrating a human claim
+var claim_fx_alpha := 0.0
+var claim_fx_style := ""
+var _victory_glow := false
+var _victory_time := 0.0
 var controls: HBoxContainer  # the zoom buttons; main moves them into the side column on phones
 var _touches := {}  # finger index -> position, for pinch zoom
 var _pinch_dist := 0.0
@@ -60,8 +65,10 @@ var _press_pos := Vector2.ZERO
 
 
 func _ready() -> void:
+	set_process(false)
 	clip_contents = true
 	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
 	box.position = Vector2(8, 8)
 	add_child(box)
 	controls = box
@@ -130,6 +137,38 @@ func flash(route_index: int) -> void:
 func _set_flash(v: float) -> void:
 	flash_alpha = v
 	queue_redraw()
+
+
+func route_screen_segments(route_index: int) -> Array:
+	var out: Array = []
+	for seg in _segments(route_index):
+		out.append([seg[0] + position, seg[1] + position])
+	return out
+
+
+func celebrate_claim(route_index: int, style: String) -> void:
+	if style == "off":
+		return
+	claim_fx_route = route_index
+	claim_fx_style = style
+	create_tween().tween_method(_set_claim_fx, 1.0, 0.0, 1.1)
+
+
+func _set_claim_fx(v: float) -> void:
+	claim_fx_alpha = v
+	queue_redraw()
+
+
+func set_victory_glow(on: bool) -> void:
+	_victory_glow = on
+	set_process(on)
+	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if _victory_glow:
+		_victory_time += delta
+		queue_redraw()
 
 
 # Pixels per map unit on each axis.
@@ -400,13 +439,25 @@ func _draw() -> void:
 	if flash_alpha > 0.0 and flash_route >= 0:
 		for seg in _segments(flash_route):
 			draw_line(seg[0], seg[1], Color(1, 1, 1, flash_alpha), width + 14.0)
+	if claim_fx_alpha > 0.0 and claim_fx_route >= 0:
+		for seg in _segments(claim_fx_route):
+			draw_line(seg[0], seg[1], Color(1.0, 0.83, 0.0, claim_fx_alpha * 0.75), width + 20.0)
 	for i in MapData.ROUTES.size():
 		var r: Dictionary = MapData.ROUTES[i]
 		var owner := -1
 		if g != null and g.claimed.has(i):
 			owner = g.claimed[i]
 		if owner >= 0:
+			if _victory_glow and owner == 0:
+				var segs := _segments(i)
+				var pulse := 0.28 + 0.28 * sin(_victory_time * 5.0 + float(i))
+				draw_line(segs[0][0], segs[segs.size() - 1][1], Color(1.0, 0.83, 0.0, pulse), width * 2.2 + 16.0)
 			_draw_claimed(i, owner, width)
+			if claim_fx_alpha > 0.0 and claim_fx_route == i and claim_fx_style == "pulse" and claim_style < 2:
+				var segs := _segments(i)
+				var mid: Vector2 = (segs[0][0] + segs[segs.size() - 1][1]) * 0.5
+				var initial: String = str(g.players[owner].name).left(1) if g != null else "Y"
+				ClaimArt._bullet(self, mid, player_colors[owner], initial, 15.0)
 			continue
 		var outline := Color("ffeb3b") if i == hover else Color(0, 0, 0, 0.85)
 		for seg in _segments(i):

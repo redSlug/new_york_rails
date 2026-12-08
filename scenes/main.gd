@@ -55,6 +55,8 @@ var picker_panel: Control  # the ticket-choice strip while it is open
 var bot_log := {}  # player index -> their last few turns, each an Array of Bot.last_event dictionaries
 const LOG_TURNS := 5
 var game_id := 0  # bumped on restart so a stale bot loop exits
+var celebration_fx: CelebrationFx
+var last_human_claim := -1
 
 
 # Seconds of the game in progress, which is not in the saved log until it ends or is left.
@@ -133,6 +135,12 @@ func _build_ui() -> void:
 	add_child(map_view)
 	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_view.route_clicked.connect(_on_route_clicked)
+	var desktop_menu := Button.new()
+	desktop_menu.text = "☰  Menu"
+	desktop_menu.custom_minimum_size = Vector2(92, 32)
+	desktop_menu.focus_mode = Control.FOCUS_NONE
+	desktop_menu.pressed.connect(_show_menu)
+	map_view.controls.add_child(desktop_menu)
 
 	# Top strip: one chip per player, and the new-game button
 	top_frame = PanelContainer.new()
@@ -279,6 +287,9 @@ func _build_ui() -> void:
 	toast_label = Label.new()
 	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast.add_child(toast_label)
+
+	celebration_fx = CelebrationFx.new()
+	add_child(celebration_fx)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -429,11 +440,21 @@ func _show_menu() -> void:
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
-	for spec in [["Keep playing", _close_overlay],["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about]]:
+	for spec in [["Keep playing", _close_overlay], ["New game", _show_setup], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about], ["⚙ Settings", _show_settings]]:
 		var b := Button.new()
 		b.text = spec[0]
 		b.custom_minimum_size = Vector2(150, 44)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if spec[0] == "⚙ Settings":
+			for st in ["normal", "hover", "pressed"]:
+				var sb := StyleBoxFlat.new()
+				sb.bg_color = Color("2a3646").lightened(0.08) if st == "hover" else Color("232e3d")
+				sb.set_corner_radius_all(6)
+				sb.set_border_width_all(1)
+				sb.border_color = Color("ffd400", 0.85)
+				b.add_theme_stylebox_override(st, sb)
+			for col_key in ["font_color", "font_hover_color", "font_pressed_color"]:
+				b.add_theme_color_override(col_key, Color("ffd400"))
 		b.pressed.connect(func() -> void:
 			_close_overlay()
 			spec[1].call())
@@ -450,6 +471,154 @@ func _show_menu() -> void:
 	# a tap anywhere that isn't a button (the dimmed background, the panel's empty space) closes the menu
 	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
 		_on_tap(node, _close_overlay)
+
+
+func _human_color() -> Color:
+	if map_view != null and not map_view.player_colors.is_empty():
+		return map_view.player_colors[HUMAN]
+	return MapView.PLAYER_COLORS[setup_color]
+
+
+func _style_seg_button(b: Button, selected: bool) -> void:
+	for st in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		if selected:
+			sb.bg_color = Color("3c3720").lightened(0.08) if st == "hover" else Color("34301c")
+			sb.set_border_width_all(2)
+			sb.border_color = Color("ffd400")
+		else:
+			sb.bg_color = Color("2f3e52") if st == "hover" else Color("253141")
+			sb.set_border_width_all(1)
+			sb.border_color = Color(1, 1, 1, 0.14)
+		sb.set_corner_radius_all(5)
+		b.add_theme_stylebox_override(st, sb)
+	var fg := Color("ffd400") if selected else Color(1, 1, 1, 0.82)
+	for col_key in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(col_key, fg)
+
+
+func _build_setting_card(heading: String, current: String, options: Array, on_select: Callable, on_preview: Callable) -> PanelContainer:
+	var card := PanelContainer.new()
+	var card_sb := StyleBoxFlat.new()
+	card_sb.bg_color = Color(1, 1, 1, 0.04)
+	card_sb.set_corner_radius_all(7)
+	card_sb.set_border_width_all(1)
+	card_sb.border_color = Color(1, 1, 1, 0.11)
+	card_sb.set_content_margin_all(8 if compact else 12)
+	card.add_theme_stylebox_override("panel", card_sb)
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", 6 if compact else 8)
+	card.add_child(inner)
+
+	var head := HBoxContainer.new()
+	var lbl := Label.new()
+	lbl.text = heading
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", 14 if compact else 16)
+	head.add_child(lbl)
+
+	var prev := Button.new()
+	prev.text = "▶ Preview"
+	prev.custom_minimum_size = Vector2(92, 28 if compact else 32)
+	prev.add_theme_font_size_override("font_size", 12 if compact else 13)
+	prev.disabled = current == "off"
+	prev.pressed.connect(on_preview)
+	head.add_child(prev)
+	inner.add_child(head)
+
+	var row := GridContainer.new()
+	row.columns = options.size()
+	row.add_theme_constant_override("h_separation", 6)
+	for opt in options:
+		var key: String = opt[0]
+		var b := Button.new()
+		b.text = opt[1]
+		b.custom_minimum_size = Vector2(90 if compact else 112, 34 if compact else 40)
+		b.add_theme_font_size_override("font_size", 12 if compact else 14)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_style_seg_button(b, current == key)
+		b.pressed.connect(func() -> void: on_select.call(key))
+		row.add_child(b)
+	inner.add_child(row)
+	return card
+
+
+func _show_settings() -> void:
+	var box := _open_overlay()
+	dialog_rebuild = _show_settings
+	box.custom_minimum_size = Vector2(minf(480.0, last_dp.x - 56.0) if compact else 480.0, 0)
+	var title := Label.new()
+	title.text = "Settings"
+	title.add_theme_font_size_override("font_size", 20 if compact else 24)
+	box.add_child(title)
+
+	var cur_route := HighScore.route_celebration()
+	box.add_child(_build_setting_card(
+		"When you claim a route",
+		cur_route,
+		[["off", "Off"], ["confetti", "✦ Confetti"], ["sparks", "⚡ Sparks"], ["pulse", "◎ Pulse"]],
+		func(val: String) -> void:
+			HighScore.set_route_celebration(val)
+			_show_settings(),
+		_preview_route_celebration
+	))
+
+	var cur_win := HighScore.win_celebration()
+	box.add_child(_build_setting_card(
+		"When you win the game",
+		cur_win,
+		[["off", "Off"], ["confetti", "✦ Confetti"], ["fireworks", "✸ Fireworks"], ["parade", "★ Parade"]],
+		func(val: String) -> void:
+			HighScore.set_win_celebration(val)
+			_show_settings(),
+		func() -> void:
+			celebration_fx.preview_victory(HighScore.win_celebration(), _human_color())
+	))
+
+	var nav := GridContainer.new()
+	nav.columns = 2
+	nav.add_theme_constant_override("h_separation", 8)
+	var go_back := func() -> void:
+		_close_overlay()
+		_show_menu()
+	var back := Button.new()
+	back.text = "← Back to Menu"
+	back.custom_minimum_size = Vector2(150, 36 if compact else 44)
+	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	back.pressed.connect(go_back)
+	nav.add_child(back)
+
+	var keep := Button.new()
+	keep.text = "Keep playing"
+	keep.custom_minimum_size = Vector2(150, 36 if compact else 44)
+	keep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	keep.pressed.connect(_close_overlay)
+	nav.add_child(keep)
+	box.add_child(nav)
+
+	for node in overlay.get_children():
+		_on_tap(node, go_back)
+
+
+func _preview_route_celebration() -> void:
+	var style := HighScore.route_celebration()
+	if style == "off" or MapData.ROUTES.is_empty():
+		return
+	var ri := last_human_claim
+	if ri < 0 or ri >= MapData.ROUTES.size():
+		for i in MapData.ROUTES.size():
+			var r: Dictionary = MapData.ROUTES[i]
+			if (r.a == "Williamsburg" and r.b == "Park Slope") or (r.a == "Park Slope" and r.b == "Williamsburg"):
+				ri = i
+				break
+		if ri < 0:
+			ri = MapData.ROUTES.size() / 2
+	var my_game := game_id
+	_close_overlay()
+	_celebrate_route_claim(ri)
+	await get_tree().create_timer(1.55).timeout
+	if my_game == game_id and overlay == null:
+		_show_settings()
 
 
 func _show_about() -> void:
@@ -847,6 +1016,9 @@ func _start_game(bots: int) -> void:
 	map_view.player_colors = colors
 	g = GameState.new(names, randi())
 	bot_log = {}
+	last_human_claim = -1
+	if celebration_fx != null:
+		celebration_fx.clear_all()
 	map_view.reset_ticket_view()
 	map_view.g = g
 	busy = false
@@ -1132,13 +1304,30 @@ func _on_route_clicked(i: int) -> void:
 	_claim_with(i, opts[0])
 
 
+func _celebrate_route_claim(route_index: int) -> void:
+	var style := HighScore.route_celebration()
+	if style == "off" or map_view == null or celebration_fx == null:
+		return
+	var r: Dictionary = MapData.ROUTES[route_index]
+	var pts: int = MapData.ROUTE_POINTS[r.length]
+	map_view.celebrate_claim(route_index, style)
+	celebration_fx.play_route(map_view.route_screen_segments(route_index), pts, style, _human_color())
+
+
+func _do_human_claim(route_index: int, color: String) -> void:
+	if g.claim_route(route_index, color) != "":
+		return
+	last_human_claim = route_index
+	_celebrate_route_claim(route_index)
+	_advance()
+
+
 func _claim_with(i: int, color: String) -> void:
 	var wilds := g.wilds_needed(i, color)
 	if wilds > 0:
 		_confirm_wild(i, color, wilds)
 		return
-	g.claim_route(i, color)
-	_advance()
+	_do_human_claim(i, color)
 
 
 # Gray routes accept any single color, so the player chooses which cards to spend.
@@ -1200,8 +1389,7 @@ func _confirm_wild(route_index: int, color: String, wilds: int) -> void:
 	build.custom_minimum_size = Vector2(140, 48)
 	build.pressed.connect(func() -> void:
 		_close_overlay()
-		if g.claim_route(route_index, color) == "":
-			_advance())
+		_do_human_claim(route_index, color))
 	row.add_child(build)
 	var cancel := Button.new()
 	cancel.text = "Cancel"
@@ -1565,6 +1753,10 @@ func _close_ticket_picker() -> void:
 
 func _close_overlay() -> void:
 	dialog_rebuild = Callable()
+	if celebration_fx != null:
+		celebration_fx.stop_victory()
+	if map_view != null:
+		map_view.set_victory_glow(false)
 	if overlay != null:
 		overlay.queue_free()
 		overlay = null
@@ -1683,9 +1875,20 @@ func _show_game_over() -> void:
 	var scores := g.final_scores()
 	scores.sort_custom(func(a, b): return a.total > b.total)
 	var box := _open_overlay()
+	var human_won: bool = scores[0].player == HUMAN
+	var win_style := HighScore.win_celebration()
+	if human_won and win_style != "off":
+		for p in overlay.find_children("*", "PanelContainer", true, false):
+			var win_sb := _panel_style(Color("1b2430"))
+			win_sb.set_border_width_all(3)
+			win_sb.border_color = Color("ffd400", 0.85)
+			p.add_theme_stylebox_override("panel", win_sb)
+		map_view.set_victory_glow(true)
+		celebration_fx.start_victory(win_style, _human_color())
 	var title := Label.new()
-	if scores[0].player == HUMAN:  # "You" takes a different verb than a bot's name does
-		title.text = "Game over — You win!"
+	title.add_theme_font_size_override("font_size", 20 if compact else 24)
+	if human_won:  # "You" takes a different verb than a bot's name does
+		title.text = "★ Game over — You win!" if win_style != "off" else "Game over — You win!"
 	else:
 		title.text = "Game over — %s wins!" % g.players[scores[0].player].name
 	box.add_child(title)
@@ -1713,10 +1916,26 @@ func _show_game_over() -> void:
 		box.add_child(l)
 		rank += 1
 	box.add_child(_suggestion())
-	var exit_button := Button.new()
-	exit_button.text = "Quit"
-	exit_button.pressed.connect(_quit_app)
-	box.add_child(exit_button)
+	if human_won and win_style != "off":
+		var actions := GridContainer.new()
+		actions.columns = 2
+		actions.add_theme_constant_override("h_separation", 8)
+		var replay := Button.new()
+		replay.text = "✦ Replay fanfare"
+		replay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		replay.pressed.connect(func() -> void: celebration_fx.replay_victory_burst())
+		actions.add_child(replay)
+		var exit_btn := Button.new()
+		exit_btn.text = "Quit"
+		exit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		exit_btn.pressed.connect(_quit_app)
+		actions.add_child(exit_btn)
+		box.add_child(actions)
+	else:
+		var exit_button := Button.new()
+		exit_button.text = "Quit"
+		exit_button.pressed.connect(_quit_app)
+		box.add_child(exit_button)
 
 
 func _show_screen_time() -> void:
