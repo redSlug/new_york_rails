@@ -29,6 +29,8 @@ var game_started_msec := 0  # when the current game began, for the leaderboard t
 var setup_color := 0  # index into MapView.PLAYER_COLORS
 var setup_style := 0  # index into ClaimArt.STYLES
 var setup_name := ""  # the human's name; empty plays as "You"
+var setup_bots := 1
+var setup_best_routes := false
 var compact := false  # phone-sized window: the map fills the screen, controls float at the edges
 var tray_shift := Vector2.ZERO  # how far the player has dragged the tray from its home spot
 var tray_drag := {"down": false}
@@ -769,20 +771,16 @@ func _show_setup() -> void:
 	if not compact:
 		box.add_child(Control.new())  # a little air under the title
 
-	# Phones are short and wide: two columns, so the whole start screen fits without scrolling
-	var left: VBoxContainer = box
-	var right: VBoxContainer = box
-	if compact:
-		var cols := HBoxContainer.new()
-		cols.add_theme_constant_override("separation", 16)
-		box.add_child(cols)
-		left = VBoxContainer.new()
-		left.add_theme_constant_override("separation", 4)
-		cols.add_child(left)
-		right = VBoxContainer.new()
-		right.add_theme_constant_override("separation", 6)
-		right.custom_minimum_size = Vector2(142, 0)  # as wide as the 2x2 bot buttons, so Leaderboard and Quit do not stick out
-		cols.add_child(right)
+	var narrow := compact and last_dp.x - _inset().w - _inset().y < 520.0
+	var columns: BoxContainer = VBoxContainer.new() if narrow else HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 14 if compact else 24)
+	box.add_child(columns)
+	var left := VBoxContainer.new()
+	var right := VBoxContainer.new()
+	for column in [left, right]:
+		column.add_theme_constant_override("separation", 6 if compact else 10)
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		columns.add_child(column)
 	var name_heading := _section("Your name")
 	left.add_child(name_heading)
 	var name_edit := LineEdit.new()
@@ -814,19 +812,13 @@ func _show_setup() -> void:
 	var color_heading := _section("Your color")
 	left.add_child(color_heading)
 	var color_row := HBoxContainer.new()
-	color_row.add_theme_constant_override("separation", 10)
-	if not compact:  # desktop: everything centered under the title
-		name_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		color_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name_edit.custom_minimum_size = Vector2(320, 44)
-		name_edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		color_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	color_row.add_theme_constant_override("separation", 6 if compact else 10)
 	var swatches: Array[Button] = []
 	for c in MapView.PLAYER_COLORS.size():
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(50, 32) if compact else Vector2(64, 48)
+		b.custom_minimum_size = Vector2(42, 32) if compact else Vector2(64, 44)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 			var sb := _box(MapView.PLAYER_COLORS[c])
 			if state.contains("pressed"):
@@ -843,37 +835,49 @@ func _show_setup() -> void:
 	left.add_child(color_row)
 
 
-	var bots_heading := _section("How many bots?" if compact else "How many computer opponents?")
-	if not compact:
-		bots_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	right.add_child(bots_heading)
-	var row: Container
-	if compact:
-		var grid := GridContainer.new()
-		grid.columns = 2
-		row = grid
-	else:
-		var hrow := HBoxContainer.new()
-		hrow.alignment = BoxContainer.ALIGNMENT_CENTER
-		row = hrow
-	row.add_theme_constant_override("separation", 10)
-	row.add_theme_constant_override("h_separation", 10)
-	row.add_theme_constant_override("v_separation", 10)
+	left.add_child(_section("How many bots?"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6 if compact else 10)
+	var bot_group := ButtonGroup.new()
+	var selected_bot_style := _box(Color("455c72"))
+	selected_bot_style.set_border_width_all(2)
+	selected_bot_style.border_color = Color("ffd400")
 	for n in range(1, MAX_BOTS + 1):
 		var b := Button.new()
 		b.text = "%d" % n
-		b.custom_minimum_size = Vector2(66, 46) if compact else Vector2(90, 70)
-		b.add_theme_font_size_override("font_size", 28)
-		b.pressed.connect(_start_game.bind(n))
+		b.toggle_mode = true
+		b.button_group = bot_group
+		b.button_pressed = n == setup_bots
+		b.custom_minimum_size = Vector2(42, 36) if compact else Vector2(60, 48)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 18 if compact else 24)
+		b.add_theme_stylebox_override("pressed", selected_bot_style)
+		b.add_theme_stylebox_override("hover_pressed", selected_bot_style)
+		b.pressed.connect(func() -> void: setup_bots = n)
 		row.add_child(b)
-	right.add_child(row)
-	var actions: Container = right
-	if not compact:  # desktop: Leaderboard and Quit side by side, centered, instead of stretched across the dialog
-		var arow := HBoxContainer.new()
-		arow.alignment = BoxContainer.ALIGNMENT_CENTER
-		arow.add_theme_constant_override("separation", 12)
-		right.add_child(arow)
-		actions = arow
+	left.add_child(row)
+
+	var best_routes := CheckBox.new()
+	best_routes.text = "Generate best routes for me"
+	best_routes.tooltip_text = "Try several random ticket deals and suggest a pair that builds well together."
+	best_routes.button_pressed = setup_best_routes
+	best_routes.toggled.connect(func(selected: bool) -> void: setup_best_routes = selected)
+	if compact:
+		best_routes.add_theme_font_size_override("font_size", 13)
+	right.add_child(best_routes)
+	var start := Button.new()
+	start.text = "Start game"
+	start.custom_minimum_size.y = 44 if compact else 48
+	_tint_button(start, Color("ffd400"))
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		start.add_theme_color_override(state, Color("1b2430"))
+	start.pressed.connect(_start_game)
+	right.add_child(start)
+
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 12)
+	box.add_child(actions)
 	var board_button := Button.new()
 	board_button.text = "Leaderboard"
 	board_button.custom_minimum_size = Vector2(0 if compact else 180, 40 if not compact else 0)
@@ -1009,7 +1013,7 @@ func _section(text: String) -> Label:
 	return l
 
 
-func _start_game(bots: int) -> void:
+func _start_game() -> void:
 	_close_overlay()
 	_close_ticket_picker()  # a game restarted from the menu while still choosing tickets
 	game_started_msec = Time.get_ticks_msec()
@@ -1017,7 +1021,7 @@ func _start_game(bots: int) -> void:
 	HighScore.save_name(setup_name)
 	var names := [human]
 	for bot_name in BOT_NAMES:  # skip bots whose initial would look like yours on the map
-		if names.size() > bots:
+		if names.size() > setup_bots:
 			break
 		if bot_name.left(1).to_upper() != human.left(1).to_upper():
 			names.append(bot_name)
@@ -1029,7 +1033,8 @@ func _start_game(bots: int) -> void:
 		if c != setup_color:
 			colors.append(MapView.PLAYER_COLORS[c])
 	map_view.player_colors = colors
-	g = GameState.new(names, randi())
+	g = GameState.new(names, randi(), setup_best_routes)
+	setup_best_routes = false
 	bot_log = {}
 	last_human_claim = -1
 	game_over_place = -1
@@ -1826,6 +1831,12 @@ func _show_ticket_dialog() -> void:
 	market.add_child(deck)
 	cards.add_child(market)
 	stack.add_child(cards)  # above the choices, and hidden with Hide all
+	var suggested_pair := g.opening_shared_trains >= 0
+	if suggested_pair:
+		var note := "Suggested pair shares %d train spaces." % g.opening_shared_trains
+		if g.opening_shared_trains == 0:
+			note = "Suggested pair checked."
+		stack.add_child(_section(note))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8 if compact else 12)
 	stack.add_child(row)
@@ -1866,7 +1877,7 @@ func _show_ticket_dialog() -> void:
 			cb.add_theme_font_size_override("font_size", 12)
 			cb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			cb.custom_minimum_size = Vector2(96, 0)
-		cb.button_pressed = true
+		cb.button_pressed = not suggested_pair or boxes.size() < 2
 		cb.toggled.connect(func(_on: bool) -> void: update.call())
 		frame.add_child(cb)
 		boxes.append(cb)

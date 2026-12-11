@@ -41,6 +41,53 @@ func play_state(n: int = 2) -> GameState:
 	return g
 
 
+func shared_ticket_trains(g: GameState, first: Dictionary, second: Dictionary) -> int:
+	var first_routes: Array = g.plan_path(-1, first.a, first.b).routes
+	var second_routes: Array = g.plan_path(-1, second.a, second.b).routes
+	var shared := 0
+	for route_index in first_routes:
+		if route_index in second_routes:
+			shared += MapData.ROUTES[route_index].length
+	return shared
+
+
+func test_assisted_opening() -> void:
+	var assisted_overlap := 0
+	var random_overlap := 0
+	for seed_value in 24:
+		var normal := GameState.new(["A", "B", "C"], seed_value)
+		var assisted := GameState.new(["A", "B", "C"], seed_value, true)
+		var offered := assisted.pending_tickets
+		check(normal.opening_shared_trains == -1, "random opening has no recommendation")
+		check(assisted.phase == "setup" and assisted.current == 0 and offered.size() == 3 and assisted.min_keep == 2,
+			"assisted opening starts with the standard three-ticket choice")
+		var shared := shared_ticket_trains(assisted, offered[0], offered[1])
+		check(shared == assisted.opening_shared_trains, "recommendation matches the first two tickets")
+		check(shared >= shared_ticket_trains(assisted, offered[0], offered[2])
+			and shared >= shared_ticket_trains(assisted, offered[1], offered[2]), "recommended pair has the most shared track in its offer")
+		assisted_overlap += shared
+		var normal_offer := normal.pending_tickets
+		random_overlap += maxi(shared_ticket_trains(normal, normal_offer[0], normal_offer[1]),
+			maxi(shared_ticket_trains(normal, normal_offer[0], normal_offer[2]), shared_ticket_trains(normal, normal_offer[1], normal_offer[2])))
+		check(assisted.players == normal.players and assisted.face_up == normal.face_up and assisted.train_deck == normal.train_deck,
+			"assisted opening leaves the initial train card deal alone")
+		var original_tickets := (normal.ticket_deck + normal_offer).map(func(t): return [t.a, t.b, t.points])
+		var remaining_tickets := (assisted.ticket_deck + offered).map(func(t): return [t.a, t.b, t.points])
+		check(original_tickets.size() == remaining_tickets.size()
+			and original_tickets.all(func(ticket): return remaining_tickets.count(ticket) == 1), "assisted opening preserves every ticket once")
+	check(assisted_overlap > random_overlap, "sampling improves shared track across fixed seeds")
+
+	var assisted := GameState.new(["A", "B"], 42, true)
+	var data := assisted.to_dict()
+	check(assisted.to_dict() == GameState.new(["A", "B"], 42, true).to_dict(), "assisted opening is reproducible")
+	var restored := GameState.from_dict(data)
+	check(restored.to_dict() == data, "saved opening restores the recommendation and ticket order")
+	check(restored.keep_tickets([0, 1]) == "" and restored.current == 1 and restored.opening_shared_trains == -1,
+		"recommendation expires before the bot's opening offer")
+	data.erase("opening_shared_trains")
+	check(GameState.from_dict(data).opening_shared_trains == -1, "older saves restore without a recommendation")
+
+
 func _init() -> void:
 	# Map sanity
 	var total := 0
@@ -88,6 +135,7 @@ func _init() -> void:
 		g0.keep_tickets([0, 1, 2])
 	check(g0.phase == "play" and g0.current == 0, "setup ends in play")
 	check(g0.players[4].tickets.size() == 3, "all tickets kept")
+	test_assisted_opening()
 
 	# Claiming and scoring: two routes that share a city
 	var r1: Dictionary = MapData.ROUTES[0]

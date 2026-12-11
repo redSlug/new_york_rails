@@ -8,6 +8,7 @@ const WILD := "wild"
 const END_TRAINS := 2
 const MAX_TURNS := 250
 const TICKET_COLOR_COUNT := 8  # size of MapView.TICKET_COLORS
+const OPENING_OFFER_SAMPLES := 8
 
 var players: Array = []  # each: {name, hand:{color:int}, trains, tickets:[], score}
 var current := 0
@@ -17,6 +18,7 @@ var discard: Array = []
 var face_up: Array = []
 var ticket_deck: Array = []
 var pending_tickets: Array = []  # tickets offered to the current player
+var opening_shared_trains := -1  # -1 for the ordinary offer, otherwise the overlap of the first two tickets
 var min_keep := 0
 var phase := "setup"  # setup -> play -> over
 var draws_this_turn := 0
@@ -25,16 +27,32 @@ var turn_count := 0
 var rng := RandomNumberGenerator.new()
 
 
-func _init(player_names: Array, seed_value: int = 0) -> void:
+func _init(player_names: Array, seed_value: int = 0, best_opening: bool = false) -> void:
 	rng.seed = seed_value
 	for n in player_names:
 		players.append({"name": n, "hand": {}, "trains": TRAINS_BY_PLAYERS[player_names.size()], "tickets": [], "score": 0})
 	_build_deck()
+	var opening_paths: Array[Dictionary] = []
 	for t in MapData.TICKETS:
-		var cost: int = plan_path(-1, t[0], t[1]).cost
+		var path := plan_path(-1, t[0], t[1])
+		var cost: int = path.cost
 		if cost >= 6 and cost <= 14:
 			ticket_deck.append({"a": t[0], "b": t[1], "points": cost + 2})
+			if best_opening:
+				var stops := {}
+				for route_index in path.routes:
+					var route: Dictionary = MapData.ROUTES[route_index]
+					stops[route.a] = true
+					stops[route.b] = true
+				path.stops = stops.keys()
+				opening_paths.append(path)
+	var opening: Array = []
+	if opening_paths.size() >= 3:
+		opening = _sample_opening_offer(opening_paths)
+		for ticket in opening:
+			ticket_deck.erase(ticket)
 	_shuffle(ticket_deck)
+	ticket_deck.append_array(opening)
 	for p in players:
 		for i in 4:
 			_add_card(p, _draw_from_deck())
@@ -49,7 +67,8 @@ func to_dict() -> Dictionary:
 		"players": players.duplicate(true), "current": current, "claimed": claimed.duplicate(),
 		"train_deck": train_deck.duplicate(), "discard": discard.duplicate(), "face_up": face_up.duplicate(),
 		"ticket_deck": ticket_deck.duplicate(true), "pending_tickets": pending_tickets.duplicate(true),
-		"min_keep": min_keep, "phase": phase, "draws_this_turn": draws_this_turn, "end_remaining": end_remaining,
+		"min_keep": min_keep, "opening_shared_trains": opening_shared_trains,
+		"phase": phase, "draws_this_turn": draws_this_turn, "end_remaining": end_remaining,
 		"turn_count": turn_count, "rng_seed": rng.seed, "rng_state": rng.state,
 	}
 
@@ -73,6 +92,7 @@ static func from_dict(d: Dictionary) -> GameState:
 	g.face_up = d.face_up
 	g.ticket_deck = d.ticket_deck
 	g.pending_tickets = d.pending_tickets
+	g.opening_shared_trains = int(d.get("opening_shared_trains", -1))
 	g.min_keep = d.min_keep
 	g.phase = d.phase
 	g.draws_this_turn = d.draws_this_turn
@@ -171,6 +191,42 @@ func _fix_wilds() -> void:
 
 # ---- Tickets ----
 
+# Each partial shuffle samples three distinct tickets. Sample order breaks exact ties.
+func _sample_opening_offer(paths: Array[Dictionary]) -> Array:
+	var pool := range(ticket_deck.size())
+	var best_score := -INF
+	var best_cost := INF
+	var best_offer: Array = []
+	for _sample in OPENING_OFFER_SAMPLES:
+		for i in 3:
+			var j := rng.randi_range(i, pool.size() - 1)
+			var previous: int = pool[i]
+			pool[i] = pool[j]
+			pool[j] = previous
+		for i in 3:
+			var j := (i + 1) % 3
+			var first: Dictionary = paths[pool[i]]
+			var second: Dictionary = paths[pool[j]]
+			var shared := 0
+			for route_index in first.routes:
+				if route_index in second.routes:
+					shared += MapData.ROUTES[route_index].length
+			var gap := 0
+			if shared == 0:
+				gap = _find_path(-1, first.stops, second.stops).cost
+				if gap < 0:
+					continue
+			var score := shared - gap
+			var cost: int = first.cost + second.cost - shared + gap
+			if score > best_score or (score == best_score and cost < best_cost):
+				best_score = score
+				best_cost = cost
+				opening_shared_trains = shared
+				# _offer_tickets pops from the end, so deal the recommended pair first.
+				best_offer = [ticket_deck[pool[(i + 2) % 3]], ticket_deck[pool[j]], ticket_deck[pool[i]]]
+	return best_offer
+
+
 func _offer_tickets(count: int, keep: int) -> void:
 	pending_tickets = []
 	for i in mini(count, ticket_deck.size()):
@@ -219,6 +275,7 @@ func keep_tickets(indices: Array) -> String:
 		else:
 			ticket_deck.push_front(pending_tickets[i])  # back of the deck
 	pending_tickets = []
+	opening_shared_trains = -1
 	if phase == "setup":
 		current += 1
 		if current >= players.size():
@@ -345,12 +402,19 @@ func is_connected_by(player_index: int, a: String, b: String) -> bool:
 # routes owned by others are blocked. Returns {cost, routes} where routes are
 # the still-unclaimed route indices needed; cost is -1 if unreachable.
 func plan_path(player_index: int, a: String, b: String) -> Dictionary:
+	return _find_path(player_index, [a], [b])
+
+
+# Find the cheapest connection between any of the start and destination stops.
+func _find_path(player_index: int, starts: Array, destinations: Array) -> Dictionary:
 	var dist := {}
 	var prev := {}
 	var done := {}
 	for c in MapData.CITIES:
 		dist[c] = INF
-	dist[a] = 0.0
+	for city in starts:
+		dist[city] = 0.0
+	var destination := ""
 	while true:
 		var u := ""
 		var best := INF
@@ -361,7 +425,8 @@ func plan_path(player_index: int, a: String, b: String) -> Dictionary:
 		if u == "":
 			break
 		done[u] = true
-		if u == b:
+		if u in destinations:
+			destination = u
 			break
 		for i in MapData.ROUTES.size():
 			var r: Dictionary = MapData.ROUTES[i]
@@ -380,17 +445,17 @@ func plan_path(player_index: int, a: String, b: String) -> Dictionary:
 			if dist[u] + w < dist[v]:
 				dist[v] = dist[u] + w
 				prev[v] = i
-	if dist[b] == INF:
+	if destination == "":
 		return {"cost": -1, "routes": []}
 	var routes := []
-	var city := b
-	while city != a:
+	var city := destination
+	while prev.has(city):
 		var ri: int = prev[city]
 		if not claimed.has(ri):
 			routes.append(ri)
 		var rr: Dictionary = MapData.ROUTES[ri]
 		city = rr.a if rr.b == city else rr.b
-	return {"cost": int(dist[b]), "routes": routes}
+	return {"cost": int(dist[destination]), "routes": routes}
 
 
 # Longest trail (no repeated routes) in the player's network, by train count.
