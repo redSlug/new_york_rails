@@ -30,6 +30,7 @@ var setup_color := 0  # index into MapView.PLAYER_COLORS
 var setup_style := 0  # index into ClaimArt.STYLES
 var setup_name := ""  # the human's name; empty plays as "You"
 var setup_bots := 1
+var setup_board := MapData.NYC
 var setup_route_preview: GameState
 var compact := false  # phone-sized window: the map fills the screen, controls float at the edges
 var tray_shift := Vector2.ZERO  # how far the player has dragged the tray from its home spot
@@ -620,17 +621,18 @@ func _show_settings() -> void:
 
 func _preview_route_celebration() -> void:
 	var style := HighScore.route_celebration()
-	if style == "off" or MapData.ROUTES.is_empty():
+	var routes: Array = map_view.board.routes
+	if style == "off" or routes.is_empty():
 		return
 	var ri := last_human_claim
-	if ri < 0 or ri >= MapData.ROUTES.size():
-		for i in MapData.ROUTES.size():
-			var r: Dictionary = MapData.ROUTES[i]
+	if ri < 0 or ri >= routes.size():
+		for i in routes.size():
+			var r: Dictionary = routes[i]
 			if (r.a == "Williamsburg" and r.b == "Park Slope") or (r.a == "Park Slope" and r.b == "Williamsburg"):
 				ri = i
 				break
 		if ri < 0:
-			ri = MapData.ROUTES.size() / 2
+			ri = routes.size() / 2
 	var my_game := game_id
 	_close_overlay()
 	_celebrate_route_claim(ri)
@@ -768,13 +770,17 @@ func _build_setup() -> void:
 	title.add_theme_color_override("font_color", Color("ffd400"))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
-	var best := HighScore.best()
-	if not best.is_empty():
-		var best_label := _section("Best score: %d  (against %d bot%s)" % [best.score, best.bots, "" if best.bots == 1 else "s"])
-		best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(best_label)
+	var best_label := _section("")
+	best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(best_label)
 	if not compact:
 		box.add_child(Control.new())  # a little air under the title
+	box.add_child(_section("Board"))
+	var board_row := HBoxContainer.new()
+	box.add_child(board_row)
+	var board_description := _section("")
+	board_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(board_description)
 
 	var narrow := compact and last_dp.x - _inset().w - _inset().y < 520.0
 	var columns: BoxContainer = VBoxContainer.new() if narrow else HBoxContainer.new()
@@ -907,13 +913,25 @@ func _build_setup() -> void:
 				preview_text.text += "\nShares %d train %s" % [shared, "space" if shared == 1 else "spaces"]
 	generate.pressed.connect(func() -> void:
 		# The ticket draw is seeded before the starting cards are dealt to the players.
-		setup_route_preview = GameState.new(["You", "Bot"], randi(), true)
+		setup_route_preview = GameState.new(["You", "Bot"], randi(), true, setup_board)
 		refresh_preview.call())
 	clear.pressed.connect(func() -> void:
 		setup_route_preview = null
 		refresh_preview.call()
 		generate.grab_focus())
-	refresh_preview.call()
+	var refresh_board := func() -> void:
+		board_description.text = MapData.BOARDS[setup_board].description
+		var best := HighScore.best(setup_board)
+		best_label.visible = not best.is_empty()
+		if not best.is_empty():
+			best_label.text = "Best score: %d  (against %d bot%s)" % [best.score, best.bots, "" if best.bots == 1 else "s"]
+		refresh_preview.call()
+	_add_board_buttons(board_row, setup_board, func(board_id: String) -> void:
+		if setup_board != board_id:
+			setup_board = board_id
+			setup_route_preview = null
+			refresh_board.call())
+	refresh_board.call()
 
 	var start := Button.new()
 	start.text = "Start game"
@@ -939,6 +957,27 @@ func _build_setup() -> void:
 		exit_button.custom_minimum_size = Vector2(0 if compact else 180, 40 if not compact else 0)
 		exit_button.pressed.connect(_quit_app)
 		actions.add_child(exit_button)
+
+
+func _add_board_buttons(row: HBoxContainer, selected: String, on_selected: Callable) -> void:
+	row.add_theme_constant_override("separation", 6 if compact else 10)
+	var group := ButtonGroup.new()
+	var selected_style := _box(Color("455c72"))
+	selected_style.border_color = Color("ffd400")
+	for board_id: String in MapData.BOARDS:
+		var button := Button.new()
+		button.text = MapData.BOARDS[board_id].title
+		button.toggle_mode = true
+		button.button_group = group
+		button.button_pressed = board_id == selected
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size.y = 38 if compact else 44
+		if compact:
+			button.add_theme_font_size_override("font_size", 13)
+		button.add_theme_stylebox_override("pressed", selected_style)
+		button.add_theme_stylebox_override("hover_pressed", selected_style)
+		button.pressed.connect(on_selected.bind(board_id))
+		row.add_child(button)
 
 
 # Mid-game, a stray click shouldn't throw the game away, so ask first.
@@ -1085,7 +1124,7 @@ func _start_game() -> void:
 	map_view.player_colors = colors
 	var best_opening := setup_route_preview != null
 	var seed_value := setup_route_preview.rng.seed if best_opening else randi()
-	g = GameState.new(names, seed_value, best_opening)
+	g = GameState.new(names, seed_value, best_opening, setup_board)
 	setup_route_preview = null
 	bot_log = {}
 	last_human_claim = -1
@@ -1124,6 +1163,7 @@ func _resume_game() -> bool:
 		return false
 	game_id += 1
 	g = saved.game
+	setup_board = g.board_id
 	game_over_place = -1
 	game_started_msec = Time.get_ticks_msec() - int(extra.get("elapsed", 0)) * 1000
 	map_view.reset_view()
@@ -1368,7 +1408,7 @@ func _on_route_clicked(i: int) -> void:
 	if not _can_act():
 		return
 	var opts := g.claim_options(i)
-	var r: Dictionary = MapData.ROUTES[i]
+	var r: Dictionary = g.board.routes[i]
 	if opts.is_empty():
 		_warn("%s – %s: %s" % [r.a, r.b, g.can_claim(i, r.color if r.color != "gray" else "red")])
 		return
@@ -1382,7 +1422,7 @@ func _celebrate_route_claim(route_index: int) -> void:
 	var style := HighScore.route_celebration()
 	if style == "off" or map_view == null or celebration_fx == null:
 		return
-	var r: Dictionary = MapData.ROUTES[route_index]
+	var r: Dictionary = map_view.board.routes[route_index]
 	var pts: int = MapData.ROUTE_POINTS[r.length]
 	map_view.celebrate_claim(route_index, style)
 	celebration_fx.play_route(map_view.route_screen_segments(route_index), pts, style, _human_color())
@@ -1408,7 +1448,7 @@ func _claim_with(i: int, color: String) -> void:
 func _choose_color(route_index: int, opts: Array) -> void:
 	if overlay != null:
 		return
-	var r: Dictionary = MapData.ROUTES[route_index]
+	var r: Dictionary = g.board.routes[route_index]
 	var box := _open_overlay()
 	var title := Label.new()
 	title.text = "Pay with which color?"
@@ -1444,7 +1484,7 @@ func _choose_color(route_index: int, opts: Array) -> void:
 func _confirm_wild(route_index: int, color: String, wilds: int) -> void:
 	if overlay != null:
 		return
-	var r: Dictionary = MapData.ROUTES[route_index]
+	var r: Dictionary = g.board.routes[route_index]
 	var box := _open_overlay()
 	var title := Label.new()
 	title.text = "Use %d wild card%s?" % [wilds, "" if wilds == 1 else "s"]
@@ -1562,7 +1602,7 @@ func _refresh() -> void:
 		chip.color = map_view.player_colors[i]
 		chip.initial = g.players[i].name.left(1)
 		chip.player_name = g.players[i].name
-		chip.max_trains = GameState.TRAINS_BY_PLAYERS[g.players.size()]
+		chip.max_trains = g.starting_trains(g.players.size())
 		chip.trains = g.players[i].trains
 		chip.cards = g.hand_size(i)
 		chip.tickets = g.players[i].tickets.size()
@@ -1973,16 +2013,18 @@ func _show_game_over() -> void:
 	else:
 		title.text = "Game over — %s wins!" % g.players[scores[0].player].name
 	box.add_child(title)
+	box.add_child(_section(g.board.title))
 	var mine: int = scores.filter(func(sc): return sc.player == HUMAN)[0].total
 	var opponents: Array = []
 	for i in g.players.size():
 		if i != HUMAN:
 			opponents.append(g.players[i].name)
 	if game_over_place < 0:
-		game_over_place = HighScore.submit(mine, opponents.size(), g.players[HUMAN].name, opponents, (Time.get_ticks_msec() - game_started_msec) / 1000)
+		game_over_place = HighScore.submit(mine, opponents.size(), g.players[HUMAN].name, opponents,
+			(Time.get_ticks_msec() - game_started_msec) / 1000, 0, g.board_id)
 	var place := game_over_place
 	var best_label := Label.new()
-	var top_best := HighScore.best()
+	var top_best := HighScore.best(g.board_id)
 	if place == 1:
 		best_label.text = "New high score: %d!" % mine
 	elif place > 1:
@@ -2055,12 +2097,12 @@ func _show_screen_time() -> void:
 		_on_tap(node, go_back)
 
 
-func _confirm_clear_board(in_game: bool, on_back := Callable()) -> void:
+func _confirm_clear_board(in_game: bool, on_back: Callable, board_id: String) -> void:
 	var box := _open_overlay()
-	dialog_rebuild = _confirm_clear_board.bind(in_game, on_back)
-	var count := HighScore.top().size()
+	dialog_rebuild = _confirm_clear_board.bind(in_game, on_back, board_id)
+	var count := HighScore.top(0, board_id).size()
 	var title := Label.new()
-	title.text = "Clear the leaderboard?"
+	title.text = "Clear %s scores?" % MapData.BOARDS[board_id].title
 	title.add_theme_font_size_override("font_size", 22)
 	box.add_child(title)
 	box.add_child(_section("This deletes all %d saved score%s. Your screen time stays." % [count, "" if count == 1 else "s"]))
@@ -2069,29 +2111,29 @@ func _confirm_clear_board(in_game: bool, on_back := Callable()) -> void:
 	var no := Button.new()  # the safe choice comes first
 	no.text = "Cancel"
 	no.custom_minimum_size = Vector2(140, 48)
-	no.pressed.connect(_show_leaderboard.bind(in_game, on_back))
+	no.pressed.connect(_show_leaderboard.bind(in_game, on_back, board_id))
 	row.add_child(no)
 	var yes := Button.new()
 	yes.text = "Clear…"
 	yes.custom_minimum_size = Vector2(140, 48)
-	yes.pressed.connect(_confirm_clear_board_again.bind(in_game, on_back))
+	yes.pressed.connect(_confirm_clear_board_again.bind(in_game, on_back, board_id))
 	row.add_child(yes)
 	box.add_child(row)
 
 
 # The second, slower check: the "Yes" button stays dead for a few seconds.
-func _confirm_clear_board_again(in_game: bool, on_back := Callable()) -> void:
-	dialog_rebuild = _confirm_clear_board_again.bind(in_game, on_back)
-	_slow_confirm("This cannot be undone. Every score is gone for good.", "No, keep my scores", "Yes, clear it",
-		_show_leaderboard.bind(in_game, on_back),
+func _confirm_clear_board_again(in_game: bool, on_back: Callable, board_id: String) -> void:
+	dialog_rebuild = _confirm_clear_board_again.bind(in_game, on_back, board_id)
+	_slow_confirm("This permanently deletes the scores for %s." % MapData.BOARDS[board_id].title, "No, keep my scores", "Yes, clear it",
+		_show_leaderboard.bind(in_game, on_back, board_id),
 		func() -> void:
-			HighScore.clear_board()
-			_show_leaderboard(in_game, on_back))
+			HighScore.clear_board(board_id)
+			_show_leaderboard(in_game, on_back, board_id))
 
 
-func _confirm_leaderboard_quit(in_game: bool, on_back := Callable()) -> void:
-	dialog_rebuild = _confirm_leaderboard_quit.bind(in_game, on_back)
-	_slow_confirm("The game will close.", "No, stay", "Yes, quit", _show_leaderboard.bind(in_game, on_back), _quit_app)
+func _confirm_leaderboard_quit(in_game: bool, on_back: Callable, board_id: String) -> void:
+	dialog_rebuild = _confirm_leaderboard_quit.bind(in_game, on_back, board_id)
+	_slow_confirm("The game will close.", "No, stay", "Yes, quit", _show_leaderboard.bind(in_game, on_back, board_id), _quit_app)
 
 
 # An "Are you sure?!" dialog whose Yes button is greyed out for 3 seconds, with the safe No first.
@@ -2127,15 +2169,22 @@ func _slow_confirm(message: String, no_text: String, yes_text: String, on_no: Ca
 			await get_tree().create_timer(1.0).timeout
 
 
-func _show_leaderboard(in_game := false, on_back := Callable()) -> void:
+func _show_leaderboard(in_game := false, on_back := Callable(), board_id := "") -> void:
+	if board_id.is_empty():
+		board_id = g.board_id if in_game and g != null else setup_board
 	var box := _open_overlay()
-	dialog_rebuild = _show_leaderboard.bind(in_game, on_back)
+	dialog_rebuild = _show_leaderboard.bind(in_game, on_back, board_id)
 	box.custom_minimum_size = Vector2(minf(640.0, last_dp.x - 70.0) if compact else 640.0, 0)
 	var title := Label.new()
 	title.text = "Leaderboard"
 	title.add_theme_font_size_override("font_size", 24)
 	box.add_child(title)
-	var board := HighScore.top()
+	var board_row := HBoxContainer.new()
+	box.add_child(board_row)
+	_add_board_buttons(board_row, board_id, func(selected: String) -> void:
+		if selected != board_id:
+			_show_leaderboard(in_game, on_back, selected))
+	var board := HighScore.top(0, board_id)
 	if board.is_empty():
 		box.add_child(_section("No finished games yet."))
 	# The finishes scroll inside their own fixed-height area, so the title above and the buttons below stay on screen.
@@ -2192,11 +2241,11 @@ func _show_leaderboard(in_game := false, on_back := Callable()) -> void:
 	if not board.is_empty():
 		var clear := Button.new()
 		clear.text = "Clear leaderboard"
-		clear.pressed.connect(_confirm_clear_board.bind(in_game, on_back))
+		clear.pressed.connect(_confirm_clear_board.bind(in_game, on_back, board_id))
 		box.add_child(clear)
 	var quit := Button.new()
 	quit.text = "Quit"
-	quit.pressed.connect(_confirm_leaderboard_quit.bind(in_game, on_back))
+	quit.pressed.connect(_confirm_leaderboard_quit.bind(in_game, on_back, board_id))
 	box.add_child(quit)
 	box.add_child(_suggestion())
 	box.add_child(_section("or tap anywhere to go back"))

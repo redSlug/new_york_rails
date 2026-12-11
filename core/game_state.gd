@@ -10,6 +10,8 @@ const MAX_TURNS := 250
 const TICKET_COLOR_COUNT := 8  # size of MapView.TICKET_COLORS
 const OPENING_OFFER_SAMPLES := 8
 
+var board_id: String
+var board: Dictionary
 var players: Array = []  # each: {name, hand:{color:int}, trains, tickets:[], score}
 var current := 0
 var claimed := {}  # route index -> player index
@@ -27,21 +29,25 @@ var turn_count := 0
 var rng := RandomNumberGenerator.new()
 
 
-func _init(player_names: Array, seed_value: int = 0, best_opening: bool = false) -> void:
+func _init(player_names: Array, seed_value: int = 0, best_opening: bool = false, map_id: String = MapData.NYC) -> void:
+	board_id = map_id
+	board = MapData.BOARDS[board_id]
 	rng.seed = seed_value
+	var trains := starting_trains(player_names.size())
 	for n in player_names:
-		players.append({"name": n, "hand": {}, "trains": TRAINS_BY_PLAYERS[player_names.size()], "tickets": [], "score": 0})
+		players.append({"name": n, "hand": {}, "trains": trains, "tickets": [], "score": 0})
 	_build_deck()
 	var opening_paths: Array[Dictionary] = []
-	for t in MapData.TICKETS:
+	var max_ticket_cost: int = board.get("max_ticket_cost", 14)
+	for t in board.tickets:
 		var path := plan_path(-1, t[0], t[1])
 		var cost: int = path.cost
-		if cost >= 6 and cost <= 14:
+		if cost >= 6 and cost <= max_ticket_cost:
 			ticket_deck.append({"a": t[0], "b": t[1], "points": cost + 2})
 			if best_opening:
 				var stops := {}
 				for route_index in path.routes:
-					var route: Dictionary = MapData.ROUTES[route_index]
+					var route: Dictionary = board.routes[route_index]
 					stops[route.a] = true
 					stops[route.b] = true
 				path.stops = stops.keys()
@@ -61,10 +67,14 @@ func _init(player_names: Array, seed_value: int = 0, best_opening: bool = false)
 	_offer_tickets(3, 2)
 
 
+func starting_trains(player_count: int) -> int:
+	return board.get("starting_trains", TRAINS_BY_PLAYERS)[player_count]
+
+
 ## Everything needed to pick the game up again, as plain data (see SavedGame).
 func to_dict() -> Dictionary:
 	return {
-		"players": players.duplicate(true), "current": current, "claimed": claimed.duplicate(),
+		"board_id": board_id, "players": players.duplicate(true), "current": current, "claimed": claimed.duplicate(),
 		"train_deck": train_deck.duplicate(), "discard": discard.duplicate(), "face_up": face_up.duplicate(),
 		"ticket_deck": ticket_deck.duplicate(true), "pending_tickets": pending_tickets.duplicate(true),
 		"min_keep": min_keep, "opening_shared_trains": opening_shared_trains,
@@ -83,7 +93,10 @@ static func from_dict(d: Dictionary) -> GameState:
 		if typeof(p) != TYPE_DICTIONARY or not TRAINS_BY_PLAYERS.has(d.players.size()):
 			return null
 		names.append(p.name)
-	var g := GameState.new(names, 0)
+	var map_id = d.get("board_id", MapData.NYC)
+	if not MapData.BOARDS.has(map_id):
+		return null
+	var g := GameState.new(names, 0, false, map_id)
 	g.players = d.players
 	g.current = d.current
 	g.claimed = d.claimed
@@ -210,7 +223,7 @@ func _sample_opening_offer(paths: Array[Dictionary]) -> Array:
 			var shared := 0
 			for route_index in first.routes:
 				if route_index in second.routes:
-					shared += MapData.ROUTES[route_index].length
+					shared += board.routes[route_index].length
 			var gap := 0
 			if shared == 0:
 				gap = _find_path(-1, first.stops, second.stops).cost
@@ -293,7 +306,7 @@ func keep_tickets(indices: Array) -> String:
 # Colors the current player could claim this route with, most plentiful first.
 func claim_options(route_index: int) -> Array:
 	var out := []
-	var r: Dictionary = MapData.ROUTES[route_index]
+	var r: Dictionary = board.routes[route_index]
 	var colors: Array = MapData.COLORS if r.color == "gray" else [r.color]
 	for c in colors:
 		if can_claim(route_index, c) == "":
@@ -306,7 +319,7 @@ func claim_options(route_index: int) -> Array:
 func can_claim(route_index: int, color: String) -> String:
 	if not _can_act():
 		return "not allowed now"
-	var r: Dictionary = MapData.ROUTES[route_index]
+	var r: Dictionary = board.routes[route_index]
 	var p: Dictionary = players[current]
 	if claimed.has(route_index):
 		return "already claimed"
@@ -323,7 +336,7 @@ func can_claim(route_index: int, color: String) -> String:
 
 # How many wild cards claiming this route with `color` would spend (colored cards are used first).
 func wilds_needed(route_index: int, color: String) -> int:
-	var r: Dictionary = MapData.ROUTES[route_index]
+	var r: Dictionary = board.routes[route_index]
 	return r.length - mini(players[current].hand.get(color, 0), r.length)
 
 
@@ -331,7 +344,7 @@ func claim_route(route_index: int, color: String) -> String:
 	var err := can_claim(route_index, color)
 	if err != "":
 		return err
-	var r: Dictionary = MapData.ROUTES[route_index]
+	var r: Dictionary = board.routes[route_index]
 	var p: Dictionary = players[current]
 	var from_color := mini(p.hand.get(color, 0), r.length)
 	p.hand[color] = p.hand.get(color, 0) - from_color
@@ -376,7 +389,7 @@ func routes_of(player_index: int) -> Array:
 	var out := []
 	for idx in claimed:
 		if claimed[idx] == player_index:
-			out.append(MapData.ROUTES[idx])
+			out.append(board.routes[idx])
 	return out
 
 
@@ -410,7 +423,7 @@ func _find_path(player_index: int, starts: Array, destinations: Array) -> Dictio
 	var dist := {}
 	var prev := {}
 	var done := {}
-	for c in MapData.CITIES:
+	for c in board.cities:
 		dist[c] = INF
 	for city in starts:
 		dist[city] = 0.0
@@ -418,7 +431,7 @@ func _find_path(player_index: int, starts: Array, destinations: Array) -> Dictio
 	while true:
 		var u := ""
 		var best := INF
-		for c in MapData.CITIES:
+		for c in board.cities:
 			if not done.has(c) and dist[c] < best:
 				best = dist[c]
 				u = c
@@ -428,8 +441,8 @@ func _find_path(player_index: int, starts: Array, destinations: Array) -> Dictio
 		if u in destinations:
 			destination = u
 			break
-		for i in MapData.ROUTES.size():
-			var r: Dictionary = MapData.ROUTES[i]
+		for i in board.routes.size():
+			var r: Dictionary = board.routes[i]
 			var v := ""
 			if r.a == u:
 				v = r.b
@@ -453,7 +466,7 @@ func _find_path(player_index: int, starts: Array, destinations: Array) -> Dictio
 		var ri: int = prev[city]
 		if not claimed.has(ri):
 			routes.append(ri)
-		var rr: Dictionary = MapData.ROUTES[ri]
+		var rr: Dictionary = board.routes[ri]
 		city = rr.a if rr.b == city else rr.b
 	return {"cost": int(dist[destination]), "routes": routes}
 
@@ -462,7 +475,7 @@ func _find_path(player_index: int, starts: Array, destinations: Array) -> Dictio
 func longest_path(player_index: int) -> int:
 	var rs := routes_of(player_index)
 	var best := 0
-	for city in MapData.CITIES:
+	for city in board.cities:
 		best = maxi(best, _dfs(city, rs, {}))
 	return best
 

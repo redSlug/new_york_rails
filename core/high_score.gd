@@ -64,13 +64,18 @@ static func save_bots(count: int) -> void:
 	cfg.save(path)
 
 
-## Every kept finish, best score first. With `bots` > 0, only the finishes against that many bots.
-static func top(bots: int = 0) -> Array:
+static func _entries_key(board_id: String) -> String:
+	return "entries" if board_id == MapData.NYC else "entries_" + board_id
+
+
+## Every kept finish for this board, best score first. With `bots` > 0, filter by opponent count.
+static func top(bots: int = 0, board_id: String = MapData.NYC) -> Array:
 	var cfg := _load()
-	if cfg.has_section_key("board", "entries"):
-		var all: Array = cfg.get_value("board", "entries")
+	var key := _entries_key(board_id)
+	if cfg.has_section_key("board", key):
+		var all: Array = cfg.get_value("board", key)
 		return all if bots <= 0 else all.filter(func(e): return e.bots == bots)
-	if cfg.has_section_key("best", "score"):  # the single record saved before there was a leaderboard
+	if board_id == MapData.NYC and cfg.has_section_key("best", "score"):  # the single record saved before there was a leaderboard
 		return [{"name": "", "score": cfg.get_value("best", "score"), "bots": cfg.get_value("best", "bots", 0), "date": ""}]
 	return []
 
@@ -80,11 +85,11 @@ static func total_seconds() -> int:
 	return _load().get_value("stats", "seconds", 0)
 
 
-## Empties the leaderboard. The name and the time-played totals stay.
-static func clear_board() -> void:
+## Empties the selected board's leaderboard. The name and the time-played totals stay.
+static func clear_board(board_id: String = MapData.NYC) -> void:
 	var cfg := _load()
-	cfg.set_value("board", "entries", [])
-	if cfg.has_section("best"):  # the single record from before there was a leaderboard
+	cfg.set_value("board", _entries_key(board_id), [])
+	if board_id == MapData.NYC and cfg.has_section("best"):  # the single record from before there was a leaderboard
 		cfg.erase_section("best")
 	cfg.save(path)
 
@@ -121,8 +126,8 @@ static func format_time(seconds: int) -> String:
 
 
 ## {"score", "bots", "date"} of the best finish, or an empty dictionary.
-static func best() -> Dictionary:
-	var board := top()
+static func best(board_id: String = MapData.NYC) -> Dictionary:
+	var board := top(0, board_id)
 	return {} if board.is_empty() else board[0]
 
 
@@ -142,10 +147,10 @@ static func log_time(seconds: int, now: int = 0) -> ConfigFile:
 
 ## Records a finished game. Returns its place among the finishes against the same number of bots (1 = new record),
 ## or 0 if it didn't make that group's top 10. A tie ranks below the earlier finish with the same score.
-static func submit(score: int, bots: int, name: String = "", opponents: Array = [], seconds: int = 0, now: int = 0) -> int:
+static func submit(score: int, bots: int, name: String = "", opponents: Array = [], seconds: int = 0, now: int = 0, board_id: String = MapData.NYC) -> int:
 	var cfg := log_time(seconds, now)  # every finished game counts, even off the board
-	var all := top()
-	var group := top(bots)
+	var all := top(0, board_id)
+	var group := top(bots, board_id)
 	var rank := group.size() + 1
 	for i in group.size():
 		if score > group[i].score:
@@ -167,6 +172,6 @@ static func submit(score: int, bots: int, name: String = "", opponents: Array = 
 		seen[e.bots] = seen.get(e.bots, 0) + 1
 		if seen[e.bots] <= MAX_ENTRIES:
 			kept.append(e)
-	cfg.set_value("board", "entries", kept)
+	cfg.set_value("board", _entries_key(board_id), kept)
 	cfg.save(path)
 	return rank

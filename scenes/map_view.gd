@@ -14,22 +14,20 @@ const TICKET_COLORS := [
 	Color("ea80fc"), Color("ffffff"), Color("84ffff"), Color("ff8a80"),
 ]
 const PAPER := Color("f3f0e8")
-# The whole schematic fits this rectangle; the view stretches it to fill the window.
-const WORLD_RECT := Rect2(0, -90, 1230, 890)  # includes the borough-name strips
-const MAX_ZOOM := 5.0  # relative to the fitted view
+const MAX_ZOOM := 5.0
 const FONT_SIZE := 16
-const SHORT_NAMES := {
-	"Prospect Lefferts Gardens": "PLG", "Upper West Side": "UWS", "Financial District": "FIDI", "Long Island City": "LIC",
-	"East New York": "ENY", "Sheepshead Bay": "Sheepshead", "Sunset Park": "Sunset Pk", "Washington Heights": "Wash. Hts.",
-	"Jackson Heights": "Jackson Hts.", "Crown Heights": "Crown Hts.", "Williamsburg": "Williamsbg", "Hunts Point": "Hunts Pt", "Bushwick": "Bushwk",
-}  # map labels only
-const BOROUGH_FONT := 34
-const BOROUGH_LABELS := {
-	"MANHATTAN": Vector2(290, -30), "THE BRONX": Vector2(745, -30), "QUEENS": Vector2(1030, -30),
-	"STATEN ISLAND": Vector2(175, 760), "BROOKLYN": Vector2(555, 760),
-}
+const REGION_FONT := 34
 
-var g: GameState
+var board: Dictionary = MapData.BOARDS[MapData.NYC]
+var g: GameState:
+	set(value):
+		g = value
+		board = g.board if g != null else MapData.BOARDS[MapData.NYC]
+		_layout_key.clear()
+		hover = -1
+		flash_route = -1
+		claim_fx_route = -1
+		queue_redraw()
 var hover := -1
 var turn_color := Color.TRANSPARENT  # border color shows whose turn it is
 var hidden_tickets := {}  # ticket key -> true; hidden from the map, toggled from its chip
@@ -115,8 +113,8 @@ func _font_px() -> int:
 	return roundi(FONT_SIZE * label_scale)
 
 
-func _borough_px() -> int:
-	return roundi(BOROUGH_FONT * (0.6 if _phone else label_scale))
+func _region_px() -> int:
+	return roundi(REGION_FONT * (0.6 if _phone else label_scale))
 
 
 func reset_view() -> void:
@@ -173,11 +171,11 @@ func _process(delta: float) -> void:
 
 # Pixels per map unit on each axis.
 func _scale() -> Vector2:
-	return size / WORLD_RECT.size * zoom
+	return size / board.bounds.size * zoom
 
 
 func _s(p: Vector2) -> Vector2:
-	return (p - WORLD_RECT.position) * _scale() + pan
+	return (p - board.bounds.position) * _scale() + pan
 
 
 # Keeps the map covering the whole view.
@@ -214,18 +212,18 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 	_ticket_pts.clear()
 	var screen := Rect2(Vector2.ZERO, size)
 	var taken: Array = [Rect2(0, 0, 220, 46)]  # the zoom buttons, then everything placed
-	for name in BOROUGH_LABELS:
-		var lw := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, _borough_px()).x
-		var bp := _s(BOROUGH_LABELS[name])
-		taken.append(Rect2(bp.x - lw / 2.0 - 4, bp.y - _borough_px(), lw + 8, _borough_px() + 10))
+	for name in board.labels:
+		var lw := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, _region_px()).x
+		var bp := _s(board.labels[name])
+		taken.append(Rect2(bp.x - lw / 2.0 - 4, bp.y - _region_px(), lw + 8, _region_px() + 10))
 	if g != null and claim_style >= 2:  # bullets with a player's initial sit mid-route
 		for i in g.claimed:
 			var segs := _segments(i)
 			var bm: Vector2 = (segs[0][0] + segs[segs.size() - 1][1]) / 2.0
 			taken.append(Rect2(bm - Vector2.ONE * 20.0, Vector2.ONE * 40.0))
 	var dots := {}
-	for city in MapData.CITIES:
-		dots[city] = _s(MapData.CITIES[city])
+	for city in board.cities:
+		dots[city] = _s(board.cities[city])
 	# Points along routes (and ticket lines), bucketed so label tests stay cheap.
 	var cell := 40.0
 	var grid := {}
@@ -234,7 +232,7 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 		if not grid.has(cell_key):
 			grid[cell_key] = []
 		grid[cell_key].append(pt)
-	for r in MapData.ROUTES:
+	for r in board.routes:
 		var ra: Vector2 = dots[r.a]
 		var rb: Vector2 = dots[r.b]
 		for k in range(0, int(ra.distance_to(rb) / 5.0) + 1):
@@ -281,11 +279,11 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 
 	var margin := width * 1.3 + 4.0 if claim_style >= 3 else width * 0.7 + 3.0
 	var fs := float(_font_px())
-	for city in MapData.CITIES:
+	for city in board.cities:
 		var c: Vector2 = dots[city]
 		if not screen.grow(-4).has_point(c):
 			continue
-		var label: String = SHORT_NAMES.get(city, city)
+		var label: String = board.short_names.get(city, city)
 		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px()).x
 		var spots := [  # label baselines: beside, above/below, then diagonals
 			c + Vector2(radius + 5, fs * 0.35), c + Vector2(-radius - 5 - w, fs * 0.35),
@@ -335,9 +333,9 @@ func _city_radius() -> float:
 
 # Screen-space pieces of a route, one per train.
 func _segments(i: int) -> Array:
-	var r: Dictionary = MapData.ROUTES[i]
-	var a := _s(MapData.CITIES[r.a])
-	var b := _s(MapData.CITIES[r.b])
+	var r: Dictionary = board.routes[i]
+	var a := _s(board.cities[r.a])
+	var b := _s(board.cities[r.b])
 	var dist := a.distance_to(b)
 	var dir := (b - a) / maxf(dist, 0.001)
 	var trim := minf(_city_radius() + 3.0, maxf(dist / 2.0 - 5.0, 0.0))
@@ -354,9 +352,9 @@ func _segments(i: int) -> Array:
 func _pick(pos: Vector2) -> int:
 	var best := -1
 	var best_d := 12.0
-	for i in MapData.ROUTES.size():
-		var r: Dictionary = MapData.ROUTES[i]
-		var d := Geometry2D.get_closest_point_to_segment(pos, _s(MapData.CITIES[r.a]), _s(MapData.CITIES[r.b])).distance_to(pos)
+	for i in board.routes.size():
+		var r: Dictionary = board.routes[i]
+		var d := Geometry2D.get_closest_point_to_segment(pos, _s(board.cities[r.a]), _s(board.cities[r.b])).distance_to(pos)
 		if d < best_d:
 			best_d = d
 			best = i
@@ -442,8 +440,8 @@ func _draw() -> void:
 	if claim_fx_alpha > 0.0 and claim_fx_route >= 0:
 		for seg in _segments(claim_fx_route):
 			draw_line(seg[0], seg[1], Color(1.0, 0.83, 0.0, claim_fx_alpha * 0.75), width + 20.0)
-	for i in MapData.ROUTES.size():
-		var r: Dictionary = MapData.ROUTES[i]
+	for i in board.routes.size():
+		var r: Dictionary = board.routes[i]
 		var owner := -1
 		if g != null and g.claimed.has(i):
 			owner = g.claimed[i]
@@ -479,18 +477,18 @@ func _draw() -> void:
 		draw_circle(mid, 18, Color("111111"))
 		draw_circle(mid, 15, t.color)
 		draw_string(font, mid + Vector2(-tw / 2.0, 6), str(t.points), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("111111"))
-	for city in MapData.CITIES:
-		var c := _s(MapData.CITIES[city])
+	for city in board.cities:
+		var c := _s(board.cities[city])
 		draw_circle(c, radius, Color("1b2430"))
 		draw_circle(c, radius - 3, Color("eceff1"))
 	for city in _label_pos:
-		var label: String = SHORT_NAMES.get(city, city)
+		var label: String = board.short_names.get(city, city)
 		var pos: Vector2 = _label_pos[city]
 		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px()).x
 		draw_rect(Rect2(pos.x - 3, pos.y - _font_px(), w + 6, _font_px() + 6), Color(1, 1, 1, 0.95))
 		draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px(), Color("1b2430"))
-	for label in BOROUGH_LABELS:  # borough names sit in the clear strips above and below the stops
-		var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _borough_px()).x
-		draw_string(font, _s(BOROUGH_LABELS[label]) + Vector2(-lw / 2.0, 0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, _borough_px(), Color("33414f"))
+	for label in board.labels:  # region names sit in the clear strips above and below the stops
+		var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _region_px()).x
+		draw_string(font, _s(board.labels[label]) + Vector2(-lw / 2.0, 0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, _region_px(), Color("33414f"))
 	if turn_color.a > 0.0:
 		draw_rect(Rect2(Vector2(3, 3), size - Vector2(6, 6)), turn_color, false, 6.0)

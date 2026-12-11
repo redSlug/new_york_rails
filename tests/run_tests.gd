@@ -47,7 +47,7 @@ func shared_ticket_trains(g: GameState, first: Dictionary, second: Dictionary) -
 	var shared := 0
 	for route_index in first_routes:
 		if route_index in second_routes:
-			shared += MapData.ROUTES[route_index].length
+			shared += g.board.routes[route_index].length
 	return shared
 
 
@@ -87,47 +87,83 @@ func test_assisted_opening() -> void:
 	check(restored.keep_tickets([0, 1]) == "" and restored.current == 1 and restored.opening_shared_trains == -1,
 		"recommendation expires before the bot's opening offer")
 	data.erase("opening_shared_trains")
-	check(GameState.from_dict(data).opening_shared_trains == -1, "older saves restore without a recommendation")
+	data.erase("board_id")
+	var legacy := GameState.from_dict(data)
+	check(legacy.board_id == MapData.NYC and legacy.opening_shared_trains == -1, "older saves restore to the NYC map")
 
 
-func _init() -> void:
+func test_board_geometry(board_id: String) -> void:
+	var board: Dictionary = MapData.BOARDS[board_id]
+	var cities: Dictionary = board.cities
+	var routes: Array = board.routes
 	# Map sanity
 	var total := 0
-	for r in MapData.ROUTES:
-		check(MapData.CITIES.has(r.a) and MapData.CITIES.has(r.b), "route cities exist")
+	for r in routes:
+		check(cities.has(r.a) and cities.has(r.b), "route cities exist")
 		check(r.length >= 1 and r.length <= 6, "route length in range")
 		total += r.length
-	print("cities: ", MapData.CITIES.size(), "  routes: ", MapData.ROUTES.size(), "  total length: ", total)
+	print(board_id, " cities: ", cities.size(), "  routes: ", routes.size(), "  total length: ", total)
 	# Readability: cities spaced apart, routes never cross, touch, or run alongside each other
-	var names: Array = MapData.CITIES.keys()
+	var names: Array = cities.keys()
 	var min_space := INF
 	for i in names.size():
 		for j in range(i + 1, names.size()):
-			min_space = minf(min_space, MapData.CITIES[names[i]].distance_to(MapData.CITIES[names[j]]))
+			min_space = minf(min_space, cities[names[i]].distance_to(cities[names[j]]))
 	check(min_space >= 48.0, "cities at least 48px apart (closest: %d)" % min_space)
-	for i in MapData.ROUTES.size():
-		for j in range(i + 1, MapData.ROUTES.size()):
-			var x: Dictionary = MapData.ROUTES[i]
-			var y: Dictionary = MapData.ROUTES[j]
-			var pa: Vector2 = MapData.CITIES[x.a]
-			var pb: Vector2 = MapData.CITIES[x.b]
-			var qa: Vector2 = MapData.CITIES[y.a]
-			var qb: Vector2 = MapData.CITIES[y.b]
+	for i in routes.size():
+		for j in range(i + 1, routes.size()):
+			var x: Dictionary = routes[i]
+			var y: Dictionary = routes[j]
+			var pa: Vector2 = cities[x.a]
+			var pb: Vector2 = cities[x.b]
+			var qa: Vector2 = cities[y.a]
+			var qb: Vector2 = cities[y.b]
 			var shared := [x.a, x.b].filter(func(n): return n == y.a or n == y.b)
 			if shared.is_empty():
 				check(Geometry2D.segment_intersects_segment(pa, pb, qa, qb) == null, "%s-%s crosses %s-%s" % [x.a, x.b, y.a, y.b])
 				check(MapData.segment_gap(pa, pb, qa, qb) >= MapData.MIN_GAP, "%s-%s too close to %s-%s" % [x.a, x.b, y.a, y.b])
 			else:
-				var sp: Vector2 = MapData.CITIES[shared[0]]
+				var sp: Vector2 = cities[shared[0]]
 				var d1: Vector2 = (pb if shared[0] == x.a else pa) - sp
 				var d2: Vector2 = (qb if shared[0] == y.a else qa) - sp
 				check(absf(d1.angle_to(d2)) >= 0.6, "%s-%s overlaps %s-%s at %s" % [x.a, x.b, y.a, y.b, shared[0]])
+	var game := GameState.new(["A", "B", "C", "D", "E"], 1, false, board_id)
+	for c in cities:
+		check(game.plan_path(-1, names[0], c).cost >= 0, "%s reachable" % c)
+	for t in board.tickets:
+		check(cities.has(t[0]) and cities.has(t[1]), "ticket cities exist")
+	check(game.ticket_deck.size() + game.pending_tickets.size() >= 21, "enough tickets survive the length filter")
+
+
+func test_extra_boards() -> void:
+	for board_id in [MapData.MANHATTAN, MapData.STATE]:
+		var game := GameState.new(["A", "B", "C", "D", "E"], 17, true, board_id)
+		var original_offer := game.pending_tickets.duplicate(true)
+		check(GameState.new(["A", "B"], 17, true, board_id).pending_tickets == original_offer,
+			"the preview matches the full game on " + board_id)
+		check(game.opening_shared_trains == shared_ticket_trains(game, original_offer[0], original_offer[1]),
+			"the opening uses the selected board's tracks")
+		for _player in 5:
+			check(game.pending_tickets.size() == 3 and game.min_keep == 2, "all players get three starting tickets")
+			game.keep_tickets([0, 1, 2])
+		while game.phase == "play" and game.claimed.is_empty():
+			Bot.take_turn(game)
+		check(not game.claimed.is_empty(), "bots claim routes on " + board_id)
+		var data := game.to_dict()
+		var restored := GameState.from_dict(data)
+		check(restored.board_id == board_id and restored.to_dict() == data, "map and claimed route indices restore together")
+		var guard := 0
+		while restored.phase != "over" and guard < 2000:
+			Bot.take_turn(restored)
+			guard += 1
+		check(restored.phase == "over" and restored.final_scores().size() == 5, "game finishes and scores on " + board_id)
+
+
+func _init() -> void:
+	for board_id in MapData.BOARDS:
+		test_board_geometry(board_id)
+	test_extra_boards()
 	var g0 := GameState.new(["A", "B", "C", "D", "E"], 1)
-	for c in MapData.CITIES:
-		check(g0.plan_path(-1, "Midtown", c).cost >= 0, "%s reachable" % c)
-	for t in MapData.TICKETS:
-		check(MapData.CITIES.has(t[0]) and MapData.CITIES.has(t[1]), "ticket cities exist")
-	check(g0.ticket_deck.size() + g0.pending_tickets.size() >= 12, "enough tickets survive the length filter")
 
 	# Setup phase deals tickets in order
 	check(g0.phase == "setup" and g0.pending_tickets.size() == 3 and g0.min_keep == 2, "setup offers 3, keep 2")
@@ -271,6 +307,13 @@ func _init() -> void:
 	HighScore.clear_board()
 	check(HighScore.top().is_empty() and HighScore.saved_name() == "Zed" and HighScore.played_within(30) == played_before, "clearing the board keeps the name and time played")
 	check(HighScore.saved_bots() == 3, "clearing the board keeps the saved bot selection")
+	HighScore.submit(80, 1, "Manhattan player", [], 0, 0, MapData.MANHATTAN)
+	HighScore.submit(90, 1, "State player", [], 0, 0, MapData.STATE)
+	check(HighScore.best().is_empty() and HighScore.best(MapData.MANHATTAN).score == 80
+		and HighScore.best(MapData.STATE).score == 90, "each map has a separate leaderboard")
+	HighScore.clear_board(MapData.STATE)
+	check(HighScore.best(MapData.STATE).is_empty() and HighScore.best(MapData.MANHATTAN).score == 80,
+		"clearing one map keeps the other leaderboards")
 	HighScore.submit(60, 1, "Zed")
 	for i in 5:
 		HighScore.submit(100 + i, 1, "p%d" % i)

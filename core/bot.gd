@@ -14,7 +14,7 @@ static func take_turn(g: GameState) -> String:
 		return _keep_tickets(g, pi)
 
 	var trains: int = g.players[pi].trains
-	var needed: Array = _needed_routes(g, pi).filter(func(ri): return MapData.ROUTES[ri].length <= trains)
+	var needed: Array = _needed_routes(g, pi).filter(func(ri): return g.board.routes[ri].length <= trains)
 	var claimable: Array = needed.filter(func(ri): return not g.claim_options(ri).is_empty())
 
 	if needed.is_empty():
@@ -22,14 +22,14 @@ static func take_turn(g: GameState) -> String:
 		if trains >= 7 and g.ticket_deck.size() >= 3 and g.rng.randf() < 0.7:
 			g.draw_tickets()
 			return "drew tickets and " + _keep_tickets(g, pi)
-		for ri in MapData.ROUTES.size():
+		for ri in g.board.routes.size():
 			if not g.claim_options(ri).is_empty():
 				claimable.append(ri)
 
 	if not claimable.is_empty():
-		claimable.sort_custom(func(a, b): return MapData.ROUTES[a].length > MapData.ROUTES[b].length)
+		claimable.sort_custom(func(a, b): return g.board.routes[a].length > g.board.routes[b].length)
 		var ri: int = claimable[0]
-		var r: Dictionary = MapData.ROUTES[ri]
+		var r: Dictionary = g.board.routes[ri]
 		g.claim_route(ri, g.claim_options(ri)[0])
 		last_event = {"kind": "claim", "a": r.a, "b": r.b, "points": MapData.ROUTE_POINTS[r.length]}
 		return "claimed %s – %s (+%d)" % [r.a, r.b, MapData.ROUTE_POINTS[r.length]]
@@ -66,7 +66,7 @@ static func _draw_cards(g: GameState, pi: int, needed: Array) -> String:
 	var hand: Dictionary = g.players[pi].hand
 	var want := {}
 	for ri in needed:
-		var r: Dictionary = MapData.ROUTES[ri]
+		var r: Dictionary = g.board.routes[ri]
 		if r.color != "gray":
 			want[r.color] = want.get(r.color, 0) + r.length
 	var best_i := -1

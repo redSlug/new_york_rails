@@ -1,6 +1,11 @@
 class_name MapData
 extends RefCounted
 
+const NYC := "nyc"
+const MANHATTAN := "manhattan"
+const STATE := "ny_state"
+const EXTRA_BOARDS := preload("res://core/extra_boards.gd")
+
 # A schematic map in the spirit of the subway diagram: neighborhoods sit on a loose grid inside a
 # rectangle. Manhattan runs down the left edge, the Bronx along the top, Queens on the right,
 # Brooklyn along the bottom, Staten Island bottom-left.
@@ -80,53 +85,88 @@ const TICKETS := [
 const COLORS := ["red", "blue", "green", "yellow", "black", "white"]
 const ROUTE_POINTS := {1: 1, 2: 2, 3: 4, 4: 7, 5: 10, 6: 15}
 
+const NYC_SHORT_NAMES := {
+	"Prospect Lefferts Gardens": "PLG", "Upper West Side": "UWS", "Financial District": "FIDI", "Long Island City": "LIC",
+	"East New York": "ENY", "Sheepshead Bay": "Sheepshead", "Sunset Park": "Sunset Pk", "Washington Heights": "Wash. Hts.",
+	"Jackson Heights": "Jackson Hts.", "Crown Heights": "Crown Hts.", "Williamsburg": "Williamsbg", "Hunts Point": "Hunts Pt", "Bushwick": "Bushwk",
+}
+const NYC_LABELS := {
+	"MANHATTAN": Vector2(290, -30), "THE BRONX": Vector2(745, -30), "QUEENS": Vector2(1030, -30),
+	"STATEN ISLAND": Vector2(175, 760), "BROOKLYN": Vector2(555, 760),
+}
+
 static var ROUTES: Array = _build_routes()
+static var BOARDS := {
+	NYC: {
+		"title": "New York City", "description": "29 neighborhoods across the five boroughs",
+		"cities": CITIES, "routes": ROUTES, "tickets": TICKETS, "short_names": NYC_SHORT_NAMES,
+		"bounds": Rect2(0, -90, 1230, 890), "labels": NYC_LABELS,
+	},
+	MANHATTAN: {
+		"title": "Manhattan", "description": "Uptown, downtown, and crosstown connections",
+		"cities": EXTRA_BOARDS.MANHATTAN_CITIES, "routes": _build_routes(EXTRA_BOARDS.MANHATTAN_CITIES, 300.0, 55.0),
+		"tickets": EXTRA_BOARDS.MANHATTAN_TICKETS, "short_names": EXTRA_BOARDS.MANHATTAN_SHORT_NAMES,
+		"starting_trains": {2: 38, 3: 32, 4: 28, 5: 25}, "max_ticket_cost": 12,
+		"bounds": Rect2(0, -30, 1230, 760),
+		"labels": {"DOWNTOWN": Vector2(220, 70), "MIDTOWN": Vector2(600, 70), "UPTOWN": Vector2(1000, 70)},
+	},
+	STATE: {
+		"title": "New York State", "description": "Regional hubs and cross-state corridors",
+		"cities": EXTRA_BOARDS.STATE_CITIES, "routes": _build_routes(EXTRA_BOARDS.STATE_CITIES, 235.0, 56.0),
+		"tickets": EXTRA_BOARDS.STATE_TICKETS, "short_names": EXTRA_BOARDS.STATE_SHORT_NAMES,
+		"starting_trains": {2: 40, 3: 35, 4: 31, 5: 26}, "max_ticket_cost": 18,
+		"bounds": Rect2(0, -20, 1490, 820),
+		"labels": {"WESTERN NY": Vector2(200, 135), "NORTH COUNTRY": Vector2(845, 40),
+			"SOUTHERN TIER": Vector2(410, 718), "HUDSON VALLEY": Vector2(955, 772),
+			"LONG ISLAND": Vector2(1320, 793)},
+	},
+}
 
 
-static func _build_routes() -> Array:
-	var names: Array = CITIES.keys()
+static func _build_routes(cities: Dictionary = CITIES, max_edge: float = MAX_EDGE, train_unit: float = 65.0) -> Array:
+	var names: Array = cities.keys()
 	var cand := []
 	for i in names.size():
 		for j in range(i + 1, names.size()):
-			var d: float = CITIES[names[i]].distance_to(CITIES[names[j]])
-			if d <= MAX_EDGE:
+			var d: float = cities[names[i]].distance_to(cities[names[j]])
+			if d <= max_edge:
 				cand.append([d, names[i], names[j]])
 	cand.sort_custom(func(x, y): return x[0] < y[0] or (x[0] == y[0] and x[1] + x[2] < y[1] + y[2]))
 	var edges := []
 	for c in cand:
-		if _edge_ok(c[1], c[2], edges):
+		if _edge_ok(c[1], c[2], edges, cities):
 			edges.append([c[1], c[2]])
-	_join_components(names, edges)
+	_join_components(names, edges, cities)
 	var out := []
 	for i in edges.size():
 		var e: Array = edges[i]
-		var d: float = CITIES[e[0]].distance_to(CITIES[e[1]])
+		var d: float = cities[e[0]].distance_to(cities[e[1]])
 		out.append({
 			"a": e[0], "b": e[1],
-			"length": clampi(roundi((d - 15.0) / 65.0), 1, 5),
+			"length": clampi(roundi((d - 15.0) / train_unit), 1, 5),
 			"color": ROUTE_COLORS[i % ROUTE_COLORS.size()],
 		})
 	return out
 
 
-static func _edge_ok(a: String, b: String, edges: Array) -> bool:
-	var pa: Vector2 = CITIES[a]
-	var pb: Vector2 = CITIES[b]
-	for k in CITIES:
+static func _edge_ok(a: String, b: String, edges: Array, cities: Dictionary) -> bool:
+	var pa: Vector2 = cities[a]
+	var pb: Vector2 = cities[b]
+	for k in cities:
 		if k == a or k == b:
 			continue
-		if Geometry2D.get_closest_point_to_segment(CITIES[k], pa, pb).distance_to(CITIES[k]) < NEAR_CITY:
+		if Geometry2D.get_closest_point_to_segment(cities[k], pa, pb).distance_to(cities[k]) < NEAR_CITY:
 			return false
 	for e in edges:
-		var qa: Vector2 = CITIES[e[0]]
-		var qb: Vector2 = CITIES[e[1]]
+		var qa: Vector2 = cities[e[0]]
+		var qb: Vector2 = cities[e[1]]
 		var shared := ""
 		if e[0] == a or e[0] == b:
 			shared = e[0]
 		elif e[1] == a or e[1] == b:
 			shared = e[1]
 		if shared != "":
-			var sp: Vector2 = CITIES[shared]
+			var sp: Vector2 = cities[shared]
 			var d1: Vector2 = (pb if shared == a else pa) - sp
 			var d2: Vector2 = (qb if shared == e[0] else qa) - sp
 			if absf(d1.angle_to(d2)) < MIN_ANGLE:
@@ -149,7 +189,7 @@ static func segment_gap(p1: Vector2, p2: Vector2, q1: Vector2, q2: Vector2) -> f
 
 
 # Links any isolated groups (e.g. Staten Island) with their shortest connection.
-static func _join_components(names: Array, edges: Array) -> void:
+static func _join_components(names: Array, edges: Array, cities: Dictionary) -> void:
 	while true:
 		var comp := {}
 		var n := 0
@@ -179,7 +219,7 @@ static func _join_components(names: Array, edges: Array) -> void:
 		for a in names:
 			for b in names:
 				if comp[a] < comp[b]:
-					var d: float = CITIES[a].distance_to(CITIES[b])
+					var d: float = cities[a].distance_to(cities[b])
 					if d < best:
 						best = d
 						pair = [a, b]
