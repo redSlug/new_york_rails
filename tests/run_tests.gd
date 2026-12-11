@@ -80,6 +80,8 @@ func test_assisted_opening() -> void:
 	var assisted := GameState.new(["A", "B"], 42, true)
 	var data := assisted.to_dict()
 	check(assisted.to_dict() == GameState.new(["A", "B"], 42, true).to_dict(), "assisted opening is reproducible")
+	var more_bots := GameState.new(["You", "A", "B", "C", "D"], assisted.rng.seed, true)
+	check(more_bots.pending_tickets == assisted.pending_tickets, "changing player names or bot count preserves the previewed offer")
 	var restored := GameState.from_dict(data)
 	check(restored.to_dict() == data, "saved opening restores the recommendation and ticket order")
 	check(restored.keep_tickets([0, 1]) == "" and restored.current == 1 and restored.opening_shared_trains == -1,
@@ -244,6 +246,9 @@ func _init() -> void:
 	# High score file (written to a throwaway path, never the real one)
 	HighScore.path = "user://test_highscore.cfg"
 	DirAccess.remove_absolute(HighScore.path)
+	check(HighScore.saved_bots() == 1, "new players default to one bot")
+	HighScore.save_bots(3)
+	check(HighScore.saved_bots() == 3, "bot selection is saved before any game is played")
 	check(HighScore.best().is_empty(), "no high score before any game")
 	check(HighScore.submit(40, 2, "Sam") == 1, "first score is a record")
 	check(HighScore.best().score == 40 and HighScore.best().bots == 2, "record is stored")
@@ -265,6 +270,7 @@ func _init() -> void:
 	var played_before := HighScore.played_within(30)
 	HighScore.clear_board()
 	check(HighScore.top().is_empty() and HighScore.saved_name() == "Zed" and HighScore.played_within(30) == played_before, "clearing the board keeps the name and time played")
+	check(HighScore.saved_bots() == 3, "clearing the board keeps the saved bot selection")
 	HighScore.submit(60, 1, "Zed")
 	for i in 5:
 		HighScore.submit(100 + i, 1, "p%d" % i)

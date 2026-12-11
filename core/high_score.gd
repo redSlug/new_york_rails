@@ -53,6 +53,17 @@ static func save_name(name: String) -> void:
 	cfg.save(path)
 
 
+static func saved_bots() -> int:
+	var count = _load().get_value("player", "bots", 1)
+	return count if count is int else 1
+
+
+static func save_bots(count: int) -> void:
+	var cfg := _load()
+	cfg.set_value("player", "bots", count)
+	cfg.save(path)
+
+
 ## Every kept finish, best score first. With `bots` > 0, only the finishes against that many bots.
 static func top(bots: int = 0) -> Array:
 	var cfg := _load()

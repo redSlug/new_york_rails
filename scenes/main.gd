@@ -30,7 +30,7 @@ var setup_color := 0  # index into MapView.PLAYER_COLORS
 var setup_style := 0  # index into ClaimArt.STYLES
 var setup_name := ""  # the human's name; empty plays as "You"
 var setup_bots := 1
-var setup_best_routes := false
+var setup_route_preview: GameState
 var compact := false  # phone-sized window: the map fills the screen, controls float at the edges
 var tray_shift := Vector2.ZERO  # how far the player has dragged the tray from its home spot
 var tray_drag := {"down": false}
@@ -115,6 +115,7 @@ func _process(delta: float) -> void:
 
 
 func _ready() -> void:
+	setup_bots = clampi(HighScore.saved_bots(), 1, MAX_BOTS)
 	ThemeDB.fallback_font = load("res://assets/DejaVuSans.ttf")  # the built-in font lacks arrows and stars, and a web build has no system fonts to borrow
 	_build_ui()
 	get_window().size_changed.connect(_apply_layout)
@@ -754,8 +755,12 @@ func _show_setup() -> void:
 	_log_unfinished_game()  # "New game" abandons the one in progress
 	game_id += 1  # stops any bot loop still running
 	busy = false
+	_build_setup()
+
+
+func _build_setup() -> void:
 	var box := _open_overlay()
-	dialog_rebuild = _show_setup
+	dialog_rebuild = _build_setup
 	box.custom_minimum_size = Vector2(0 if compact else 640.0, 0)  # on a phone the content decides, so nothing gets clipped
 	var title := Label.new()
 	title.text = "New York Rails"
@@ -853,18 +858,63 @@ func _show_setup() -> void:
 		b.add_theme_font_size_override("font_size", 18 if compact else 24)
 		b.add_theme_stylebox_override("pressed", selected_bot_style)
 		b.add_theme_stylebox_override("hover_pressed", selected_bot_style)
-		b.pressed.connect(func() -> void: setup_bots = n)
+		b.pressed.connect(func() -> void:
+			if n != setup_bots:
+				setup_bots = n
+				HighScore.save_bots(n))
 		row.add_child(b)
 	left.add_child(row)
 
-	var best_routes := CheckBox.new()
-	best_routes.text = "Generate best routes for me"
-	best_routes.tooltip_text = "Try several random ticket deals and suggest a pair that builds well together."
-	best_routes.button_pressed = setup_best_routes
-	best_routes.toggled.connect(func(selected: bool) -> void: setup_best_routes = selected)
+	right.add_theme_constant_override("separation", 16 if compact else 20)
+	var route_options := VBoxContainer.new()
+	route_options.add_theme_constant_override("separation", 6 if compact else 10)
+	right.add_child(route_options)
+	var generate := Button.new()
+	generate.custom_minimum_size.y = 44 if compact else 48
+	generate.tooltip_text = "Try several random ticket deals and preview a pair that builds well together."
+	for state in ["normal", "hover", "pressed"]:
+		var style := _box(Color("405971") if state == "hover" else Color("31465b"))
+		style.border_color = Color("839ab5")
+		generate.add_theme_stylebox_override(state, style)
 	if compact:
-		best_routes.add_theme_font_size_override("font_size", 13)
-	right.add_child(best_routes)
+		generate.add_theme_font_size_override("font_size", 13)
+	route_options.add_child(generate)
+	var preview_panel := PanelContainer.new()
+	var preview_style := _panel_style(Color("101923"))
+	preview_style.set_content_margin_all(8)
+	preview_panel.add_theme_stylebox_override("panel", preview_style)
+	var preview_text := _section("")
+	preview_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	preview_panel.add_child(preview_text)
+	route_options.add_child(preview_panel)
+	var clear := Button.new()
+	clear.text = "Use random tickets"
+	clear.custom_minimum_size.y = 36
+	if compact:
+		clear.add_theme_font_size_override("font_size", 13)
+	route_options.add_child(clear)
+	var refresh_preview := func() -> void:
+		var has_offer := setup_route_preview != null
+		generate.text = "Generate another offer" if has_offer else "Generate best routes for me"
+		preview_panel.visible = has_offer
+		clear.visible = has_offer
+		if has_offer:
+			var first: Dictionary = setup_route_preview.pending_tickets[0]
+			var second: Dictionary = setup_route_preview.pending_tickets[1]
+			var shared := setup_route_preview.opening_shared_trains
+			preview_text.text = "%s → %s\n%s → %s" % [first.a, first.b, second.a, second.b]
+			if shared > 0:
+				preview_text.text += "\nShares %d train %s" % [shared, "space" if shared == 1 else "spaces"]
+	generate.pressed.connect(func() -> void:
+		# The ticket draw is seeded before the starting cards are dealt to the players.
+		setup_route_preview = GameState.new(["You", "Bot"], randi(), true)
+		refresh_preview.call())
+	clear.pressed.connect(func() -> void:
+		setup_route_preview = null
+		refresh_preview.call()
+		generate.grab_focus())
+	refresh_preview.call()
+
 	var start := Button.new()
 	start.text = "Start game"
 	start.custom_minimum_size.y = 44 if compact else 48
@@ -1033,8 +1083,10 @@ func _start_game() -> void:
 		if c != setup_color:
 			colors.append(MapView.PLAYER_COLORS[c])
 	map_view.player_colors = colors
-	g = GameState.new(names, randi(), setup_best_routes)
-	setup_best_routes = false
+	var best_opening := setup_route_preview != null
+	var seed_value := setup_route_preview.rng.seed if best_opening else randi()
+	g = GameState.new(names, seed_value, best_opening)
+	setup_route_preview = null
 	bot_log = {}
 	last_human_claim = -1
 	game_over_place = -1
