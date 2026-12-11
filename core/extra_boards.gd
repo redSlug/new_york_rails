@@ -108,3 +108,67 @@ const STATE_SHORT_NAMES := {
 	"New York City": "NYC", "Saranac Lake": "Saranac Lk.",
 	"Poughkeepsie": "Poughk.",
 }
+
+
+# Brooklyn spreads from the East River to the southern shore. The southern and
+# eastern corridors leave room for long claims and detours into the center.
+const BROOKLYN_CITIES := {
+	"DUMBO": Vector2(145, 110), "Brooklyn Heights": Vector2(130, 250),
+	"Downtown Brooklyn": Vector2(275, 182), "Navy Yard": Vector2(462, 148),
+	"Greenpoint": Vector2(777, 65), "Williamsburg": Vector2(731, 201),
+	"Bushwick": Vector2(966, 217), "Cypress Hills": Vector2(1131, 123),
+	"Fort Greene": Vector2(362, 254), "Clinton Hill": Vector2(531, 228),
+	"Bedford-Stuyvesant": Vector2(805, 310), "Broadway Junction": Vector2(1003, 340),
+	"East New York": Vector2(1155, 392), "Gowanus": Vector2(150, 385),
+	"Park Slope": Vector2(278, 371), "Prospect Heights": Vector2(459, 367),
+	"Crown Heights": Vector2(649, 350), "Brownsville": Vector2(858, 444),
+	"Red Hook": Vector2(76, 510), "Sunset Park": Vector2(203, 517),
+	"Borough Park": Vector2(354, 526), "Kensington": Vector2(498, 511),
+	"Flatbush": Vector2(628, 490), "East Flatbush": Vector2(771, 576),
+	"Canarsie": Vector2(1090, 539), "Bay Ridge": Vector2(92, 674),
+	"Dyker Heights": Vector2(253, 660), "Bensonhurst": Vector2(371, 713),
+	"Gravesend": Vector2(480, 633), "Midwood": Vector2(619, 636),
+	"Marine Park": Vector2(957, 647), "Coney Island": Vector2(489, 787),
+	"Brighton Beach": Vector2(657, 777), "Sheepshead Bay": Vector2(812, 760),
+	"Manhattan Beach": Vector2(1044, 774),
+}
+
+const BROOKLYN_TICKETS := [
+	["DUMBO", "Park Slope"], ["DUMBO", "Williamsburg"], ["DUMBO", "Kensington"],
+	["Brooklyn Heights", "Borough Park"], ["Brooklyn Heights", "Crown Heights"],
+	["Brooklyn Heights", "Red Hook"], ["Brooklyn Heights", "Sunset Park"],
+	["Downtown Brooklyn", "Bedford-Stuyvesant"], ["Downtown Brooklyn", "Flatbush"],
+	["Downtown Brooklyn", "Dyker Heights"], ["Downtown Brooklyn", "Bushwick"],
+	["Navy Yard", "East Flatbush"], ["Navy Yard", "Sunset Park"], ["Navy Yard", "Greenpoint"],
+	["Greenpoint", "Crown Heights"], ["Greenpoint", "East New York"], ["Greenpoint", "Flatbush"],
+	["Greenpoint", "Broadway Junction"], ["Williamsburg", "Brownsville"],
+	["Williamsburg", "Downtown Brooklyn"], ["Williamsburg", "Midwood"],
+	["Bushwick", "Bay Ridge"], ["Bushwick", "Canarsie"], ["Bushwick", "Navy Yard"],
+	["Cypress Hills", "Bedford-Stuyvesant"], ["Cypress Hills", "Canarsie"],
+	["Fort Greene", "Gravesend"], ["Fort Greene", "Bay Ridge"],
+	["Clinton Hill", "Sunset Park"], ["Clinton Hill", "Brownsville"],
+	["Bedford-Stuyvesant", "East Flatbush"], ["Bedford-Stuyvesant", "Marine Park"],
+	["Broadway Junction", "Midwood"], ["Broadway Junction", "Canarsie"],
+	["East New York", "Marine Park"], ["East New York", "Flatbush"],
+	["Gowanus", "Bensonhurst"], ["Gowanus", "Coney Island"],
+	["Park Slope", "Midwood"], ["Park Slope", "Bay Ridge"], ["Park Slope", "Brighton Beach"],
+	["Prospect Heights", "Coney Island"], ["Prospect Heights", "Sheepshead Bay"],
+	["Crown Heights", "Bensonhurst"], ["Crown Heights", "Canarsie"],
+	["Brownsville", "Sheepshead Bay"], ["Brownsville", "Gravesend"],
+	["Red Hook", "Kensington"], ["Red Hook", "Dyker Heights"],
+	["Sunset Park", "Coney Island"], ["Sunset Park", "Flatbush"],
+	["Borough Park", "Brighton Beach"], ["Kensington", "Marine Park"],
+	["Flatbush", "Manhattan Beach"], ["East Flatbush", "Coney Island"],
+	["Canarsie", "Sheepshead Bay"], ["Bay Ridge", "Coney Island"],
+	["Bensonhurst", "Brighton Beach"], ["Gravesend", "Marine Park"],
+	["Midwood", "Manhattan Beach"], ["Marine Park", "Brighton Beach"],
+	["Coney Island", "Sheepshead Bay"], ["Brighton Beach", "Manhattan Beach"],
+]
+
+const BROOKLYN_SHORT_NAMES := {
+	"Brooklyn Heights": "Bklyn Hts.", "Downtown Brooklyn": "Downtown",
+	"Bedford-Stuyvesant": "Bed-Stuy", "Broadway Junction": "Broadway Jct.",
+	"Prospect Heights": "Prospect Hts.", "Crown Heights": "Crown Hts.",
+	"East Flatbush": "E. Flatbush", "Dyker Heights": "Dyker Hts.",
+	"Manhattan Beach": "Manhattan Bch", "Brighton Beach": "Brighton Bch",
+}

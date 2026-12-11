@@ -18,6 +18,7 @@ var toast_label: Label
 var toast_tween: Tween
 var bar: HBoxContainer
 var overlay: Control = null
+var dialog_scroll: ScrollContainer
 var ticket_overlay: Control = null  # the ticket picker lives apart from `overlay`, so the menu can open over it without losing your choices
 var busy := false
 const BREAK_HOURS := [1, 2, 3]  # the break reminder appears when today's play (since midnight) reaches each of these
@@ -337,10 +338,13 @@ func _apply_layout() -> void:
 		return  # the on-screen keyboard resizes the page; rebuilding under it would close the keyboard
 	var dp := _dp()
 	if dp == last_dp:
+		if dialog_scroll != null:
+			_fit_dialog_scroll()  # mobile browser chrome can move without resizing the canvas
 		return
 	var rotated := absf(dp.x - last_dp.x) > 60.0 or (dp.x > dp.y) != (last_dp.x > last_dp.y)
 	if rotated:
 		tray_shift = Vector2.ZERO
+	var was_narrow := _narrow_setup()
 	last_dp = dp
 	var was := compact
 	compact = dp.x < 1000.0
@@ -363,8 +367,11 @@ func _apply_layout() -> void:
 	_place_map()
 	if g != null:
 		_refresh()
-	if rotated and overlay != null and dialog_rebuild.is_valid():  # a dialog built before the rotation is the wrong size now
+	var setup_columns_changed := dialog_scroll != null and was_narrow != _narrow_setup()
+	if (rotated or was != compact or setup_columns_changed) and overlay != null and dialog_rebuild.is_valid():
 		dialog_rebuild.call()
+	elif dialog_scroll != null:
+		_fit_dialog_scroll()
 
 
 func _read_insets() -> Vector4:
@@ -760,8 +767,12 @@ func _show_setup() -> void:
 	_build_setup()
 
 
+func _narrow_setup() -> bool:
+	return compact and last_dp.x - _inset().w - _inset().y < 550.0
+
+
 func _build_setup() -> void:
-	var box := _open_overlay()
+	var box := _open_overlay(true)
 	dialog_rebuild = _build_setup
 	box.custom_minimum_size = Vector2(0 if compact else 640.0, 0)  # on a phone the content decides, so nothing gets clipped
 	var title := Label.new()
@@ -782,8 +793,7 @@ func _build_setup() -> void:
 	board_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(board_description)
 
-	var narrow := compact and last_dp.x - _inset().w - _inset().y < 520.0
-	var columns: BoxContainer = VBoxContainer.new() if narrow else HBoxContainer.new()
+	var columns: BoxContainer = VBoxContainer.new() if _narrow_setup() else HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 14 if compact else 24)
 	box.add_child(columns)
 	var left := VBoxContainer.new()
@@ -792,34 +802,31 @@ func _build_setup() -> void:
 		column.add_theme_constant_override("separation", 6 if compact else 10)
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		columns.add_child(column)
-	var name_heading := _section("Your name")
-	left.add_child(name_heading)
-	var name_edit := LineEdit.new()
-	name_edit.placeholder_text = "You"
-	name_edit.max_length = NAME_LENGTH
-	name_edit.text = setup_name if setup_name != "" else HighScore.saved_name()
-	name_edit.text_changed.connect(func(t: String) -> void: setup_name = t.strip_edges())
-	setup_name = name_edit.text.strip_edges()
-	left.add_child(name_edit)
+	left.add_child(_section("Your name"))
+	setup_name = setup_name if setup_name != "" else HighScore.saved_name()
 	if compact and OS.has_feature("web"):
-		# On a phone the on-screen keyboard covers most of the page, so the text box can't be seen while typing.
-		# Ask with the browser's own prompt instead, which stays visible above the keyboard.
-		# The tap that dismisses the prompt can land on the box again, so ignore taps for a moment afterwards.
-		name_edit.focus_mode = Control.FOCUS_NONE
-		var last_prompt := [-10000]
-		name_edit.gui_input.connect(func(ev: InputEvent) -> void:
-			var tapped: bool = (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed)
-			if not tapped or Time.get_ticks_msec() - last_prompt[0] < 1000:
-				return
-			var js := "prompt('Your name', %s)" % JSON.stringify(name_edit.text)
+		# Open the browser prompt on release so a swipe can begin over the name.
+		var name_button := Button.new()
+		name_button.text = setup_name if not setup_name.is_empty() else "You"
+		name_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		name_button.custom_minimum_size.y = 32
+		name_button.pressed.connect(func() -> void:
+			var js := "prompt('Your name', %s)" % JSON.stringify(setup_name)
 			var answer = JavaScriptBridge.eval(js)
-			last_prompt[0] = Time.get_ticks_msec()
 			DisplayServer.virtual_keyboard_hide()
-			JavaScriptBridge.eval("if (document.activeElement) document.activeElement.blur()")  # the prompt can leave the page's hidden input focused, which keeps the keyboard up
+			JavaScriptBridge.eval("if (document.activeElement) document.activeElement.blur()")
 			get_viewport().gui_release_focus()
 			if answer is String:
-				name_edit.text = (answer as String).strip_edges().substr(0, NAME_LENGTH)
-				setup_name = name_edit.text.strip_edges())
+				setup_name = (answer as String).strip_edges().substr(0, NAME_LENGTH)
+				name_button.text = setup_name if not setup_name.is_empty() else "You")
+		left.add_child(name_button)
+	else:
+		var name_edit := LineEdit.new()
+		name_edit.placeholder_text = "You"
+		name_edit.max_length = NAME_LENGTH
+		name_edit.text = setup_name
+		name_edit.text_changed.connect(func(t: String) -> void: setup_name = t.strip_edges())
+		left.add_child(name_edit)
 	var color_heading := _section("Your color")
 	left.add_child(color_heading)
 	var color_row := HBoxContainer.new()
@@ -888,6 +895,7 @@ func _build_setup() -> void:
 		generate.add_theme_font_size_override("font_size", 13)
 	route_options.add_child(generate)
 	var preview_panel := PanelContainer.new()
+	preview_panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	var preview_style := _panel_style(Color("101923"))
 	preview_style.set_content_margin_all(8)
 	preview_panel.add_theme_stylebox_override("panel", preview_style)
@@ -959,6 +967,14 @@ func _build_setup() -> void:
 		exit_button.custom_minimum_size = Vector2(0 if compact else 180, 40 if not compact else 0)
 		exit_button.pressed.connect(_quit_app)
 		actions.add_child(exit_button)
+	_allow_dialog_swipe(box)
+
+
+func _allow_dialog_swipe(box: VBoxContainer) -> void:
+	if dialog_scroll != null:
+		for button in box.find_children("*", "BaseButton", true, false):
+			# Let the scroll container see the gesture and cancel the tap when it becomes a drag.
+			button.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
 func _add_board_buttons(row: HBoxContainer, selected: String, on_selected: Callable) -> void:
@@ -968,7 +984,8 @@ func _add_board_buttons(row: HBoxContainer, selected: String, on_selected: Calla
 	selected_style.border_color = Color("ffd400")
 	for board_id: String in MapData.BOARDS:
 		var button := Button.new()
-		button.text = MapData.BOARDS[board_id].title
+		var board: Dictionary = MapData.BOARDS[board_id]
+		button.text = board.get("short_title", board.title)
 		button.toggle_mode = true
 		button.button_group = group
 		button.button_pressed = board_id == selected
@@ -1814,7 +1831,7 @@ func _rebuild_tray(live_now := true) -> void:
 
 # ---- Overlays ----
 
-func _open_overlay() -> VBoxContainer:
+func _open_overlay(use_phone_scroll := false) -> VBoxContainer:
 	_close_overlay()
 	overlay = Control.new()
 	add_child(overlay)
@@ -1823,27 +1840,45 @@ func _open_overlay() -> VBoxContainer:
 	dim.color = Color(0, 0, 0, 0.65)
 	overlay.add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	overlay.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var inset := _inset()
-	center.offset_left = inset.w
-	center.offset_right = -inset.y
-	center.offset_top = inset.x
-	center.offset_bottom = -inset.z
 	var panel := PanelContainer.new()
 	var solid := _panel_style(Color("1b2430"))  # opaque, so the map and buttons behind don't show through
 	solid.set_border_width_all(2)
 	solid.border_color = Color(1, 1, 1, 0.18)
 	panel.add_theme_stylebox_override("panel", solid)
-	if compact:  # a short screen: let the dialog scroll instead of running off the edges
-		var scroll := ScrollContainer.new()
-		scroll.custom_minimum_size = Vector2(minf(last_dp.x - inset.y - inset.w - 16.0, 760.0), last_dp.y - inset.x - inset.z - 16.0)
-		center.add_child(scroll)
-		scroll.add_child(panel)
-		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL  # the dialog spans the screen; its content is centered
+	if compact and use_phone_scroll:
+		dialog_scroll = ScrollContainer.new()
+		dialog_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		dialog_scroll.follow_focus = true
+		dialog_scroll.scroll_deadzone = 8
+		var scrollbar := dialog_scroll.get_v_scroll_bar()
+		scrollbar.custom_minimum_size.x = 20
+		scrollbar.add_theme_stylebox_override("scroll", _box(Color("293746")))
+		scrollbar.add_theme_stylebox_override("grabber", _box(Color("a4b7cc")))
+		scrollbar.add_theme_stylebox_override("grabber_highlight", _box(Color("cfdded")))
+		scrollbar.add_theme_stylebox_override("grabber_pressed", _box(Color("cfdded")))
+		overlay.add_child(dialog_scroll)
+		dialog_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_fit_dialog_scroll()
+		dialog_scroll.add_child(panel)
+		panel.mouse_filter = Control.MOUSE_FILTER_PASS
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
-		center.add_child(panel)
+		var center := CenterContainer.new()
+		overlay.add_child(center)
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var inset := _inset()
+		center.offset_left = inset.w
+		center.offset_right = -inset.y
+		center.offset_top = inset.x
+		center.offset_bottom = -inset.z
+		if compact:
+			var scroll := ScrollContainer.new()
+			scroll.custom_minimum_size = Vector2(minf(last_dp.x - inset.y - inset.w - 16.0, 760.0), last_dp.y - inset.x - inset.z - 16.0)
+			center.add_child(scroll)
+			scroll.add_child(panel)
+			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		else:
+			center.add_child(panel)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 10 if compact else 18)
@@ -1851,10 +1886,24 @@ func _open_overlay() -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(minf(440.0, last_dp.x - 70.0) if compact else 440.0, 0)
 	box.add_theme_constant_override("separation", 6 if compact else 10)
-	if compact:
+	if compact and not use_phone_scroll:
 		box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	margin.add_child(box)
 	return box
+
+
+func _fit_dialog_scroll() -> void:
+	var inset := _inset()
+	var side_margin := maxf(8.0, (last_dp.x - inset.w - inset.y - 760.0) / 2.0)
+	var bottom_covered := 0.0
+	if OS.has_feature("web"):
+		var visible_bottom := float(JavaScriptBridge.eval("window.visualViewport ? window.visualViewport.height + window.visualViewport.offsetTop : window.innerHeight"))
+		if visible_bottom > 0.0:
+			bottom_covered = maxf(0.0, last_dp.y - visible_bottom)
+	dialog_scroll.offset_left = inset.w + side_margin
+	dialog_scroll.offset_right = -inset.y - side_margin
+	dialog_scroll.offset_top = inset.x + 8.0
+	dialog_scroll.offset_bottom = -maxf(inset.z, bottom_covered) - 8.0
 
 
 func _close_ticket_picker() -> void:
@@ -1869,6 +1918,7 @@ func _close_ticket_picker() -> void:
 
 func _close_overlay() -> void:
 	dialog_rebuild = Callable()
+	dialog_scroll = null
 	if celebration_fx != null:
 		celebration_fx.stop_victory()
 	if map_view != null:
@@ -2100,7 +2150,7 @@ func _show_screen_time() -> void:
 
 
 func _confirm_clear_board(in_game: bool, on_back: Callable, board_id: String) -> void:
-	var box := _open_overlay()
+	var box := _open_overlay(true)
 	dialog_rebuild = _confirm_clear_board.bind(in_game, on_back, board_id)
 	var count := HighScore.top(0, board_id).size()
 	var title := Label.new()
@@ -2121,6 +2171,7 @@ func _confirm_clear_board(in_game: bool, on_back: Callable, board_id: String) ->
 	yes.pressed.connect(_confirm_clear_board_again.bind(in_game, on_back, board_id))
 	row.add_child(yes)
 	box.add_child(row)
+	_allow_dialog_swipe(box)
 
 
 # The second, slower check: the "Yes" button stays dead for a few seconds.
@@ -2141,7 +2192,7 @@ func _confirm_leaderboard_quit(in_game: bool, on_back: Callable, board_id: Strin
 # An "Are you sure?!" dialog whose Yes button is greyed out for 3 seconds, with the safe No first.
 func _slow_confirm(message: String, no_text: String, yes_text: String, on_no: Callable, on_yes: Callable) -> void:
 	var rebuild := dialog_rebuild
-	var box := _open_overlay()
+	var box := _open_overlay(true)
 	dialog_rebuild = rebuild
 	var title := Label.new()
 	title.text = "Are you sure?!"
@@ -2162,6 +2213,7 @@ func _slow_confirm(message: String, no_text: String, yes_text: String, on_no: Ca
 	yes.pressed.connect(on_yes)
 	row.add_child(yes)
 	box.add_child(row)
+	_allow_dialog_swipe(box)
 	for left in range(3, -1, -1):
 		if not is_instance_valid(yes):
 			return
@@ -2174,9 +2226,9 @@ func _slow_confirm(message: String, no_text: String, yes_text: String, on_no: Ca
 func _show_leaderboard(in_game := false, on_back := Callable(), board_id := "") -> void:
 	if board_id.is_empty():
 		board_id = g.board_id if in_game and g != null else setup_board
-	var box := _open_overlay()
+	var box := _open_overlay(true)
 	dialog_rebuild = _show_leaderboard.bind(in_game, on_back, board_id)
-	box.custom_minimum_size = Vector2(minf(640.0, last_dp.x - 70.0) if compact else 640.0, 0)
+	box.custom_minimum_size = Vector2(0 if compact else 640.0, 0)
 	var title := Label.new()
 	title.text = "Leaderboard"
 	title.add_theme_font_size_override("font_size", 24)
@@ -2189,17 +2241,19 @@ func _show_leaderboard(in_game := false, on_back := Callable(), board_id := "") 
 	var board := HighScore.top(0, board_id)
 	if board.is_empty():
 		box.add_child(_section("No finished games yet."))
-	# The finishes scroll inside their own fixed-height area, so the title above and the buttons below stay on screen.
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.scroll_deadzone = 8
-	scroll.get_v_scroll_bar().custom_minimum_size.x = 16
-	scroll.custom_minimum_size = Vector2(0, minf(380.0, maxf(120.0, last_dp.y * 0.45)) if compact else 400.0)
 	var groups := VBoxContainer.new()
 	groups.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	groups.add_theme_constant_override("separation", 14)
-	scroll.add_child(groups)
-	box.add_child(scroll)
+	if compact:
+		box.add_child(groups)
+	else:
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.scroll_deadzone = 8
+		scroll.get_v_scroll_bar().custom_minimum_size.x = 16
+		scroll.custom_minimum_size.y = 400
+		scroll.add_child(groups)
+		box.add_child(scroll)
 	var bot_counts: Array = []  # one group per number of bots played against, fewest first
 	for e in board:
 		if not bot_counts.has(e.bots):
@@ -2209,14 +2263,12 @@ func _show_leaderboard(in_game := false, on_back := Callable(), board_id := "") 
 		var group_title := _section("Against %d bot%s   (top %d)" % [n, "" if n == 1 else "s", HighScore.MAX_ENTRIES])
 		groups.add_child(group_title)
 		var grid := GridContainer.new()
-		grid.columns = 6
-		grid.add_theme_constant_override("h_separation", 18)
+		grid.columns = 2 if compact else 6
+		grid.add_theme_constant_override("h_separation", 8 if compact else 18)
 		grid.add_theme_constant_override("v_separation", 6)
-		for heading in ["#", "Player", "Score", "Played against", "Time", "Date"]:
-			var h := Label.new()
-			h.text = heading
-			h.modulate = Color(1, 1, 1, 0.6)
-			grid.add_child(h)
+		if not compact:
+			for heading in ["#", "Player", "Score", "Played against", "Time", "Date"]:
+				grid.add_child(_section(heading))
 		var place := 0
 		for e in board:
 			if e.bots != n:
@@ -2227,14 +2279,28 @@ func _show_leaderboard(in_game := false, on_back := Callable(), board_id := "") 
 				vs = "%d bot%s" % [e.bots, "" if e.bots == 1 else "s"]
 			else:
 				vs = ", ".join(e.opponents)
-			for cell in ["%d" % place, e.get("name", "") if e.get("name", "") != "" else "You", "%d" % e.score, vs, HighScore.format_time(e.seconds) if e.has("seconds") else "—", e.get("date", "")]:
-				var l := Label.new()
-				l.text = cell
-				grid.add_child(l)
+			var player: String = e.get("name", "")
+			if player.is_empty():
+				player = "You"
+			var duration := HighScore.format_time(e.seconds) if e.has("seconds") else "—"
+			var date: String = e.get("date", "")
+			if compact:
+				grid.add_child(_section("%d. %s · %d pts" % [place, player, e.score]))
+				var detail := _section("%s · %s · %s" % [vs, duration, date])
+				detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				grid.add_child(detail)
+			else:
+				for cell in ["%d" % place, player, "%d" % e.score, vs, duration, date]:
+					var label := Label.new()
+					label.text = cell
+					grid.add_child(label)
 		groups.add_child(grid)
-	box.add_child(_section("Time played:   today %s   ·   last 24 hours %s   ·   7 days %s   ·   30 days %s" % [
+	var time_summary := _section("Time played:   today %s   ·   last 24 hours %s   ·   7 days %s   ·   30 days %s" % [
 		HighScore.format_time(_today_seconds()), HighScore.format_time(_played_seconds(1)),
-		HighScore.format_time(_played_seconds(7)), HighScore.format_time(_played_seconds(30))]))
+		HighScore.format_time(_played_seconds(7)), HighScore.format_time(_played_seconds(30))])
+	time_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(time_summary)
 	var back := Button.new()
 	back.text = "Back"
 	var go_back: Callable = on_back if on_back.is_valid() else (_close_overlay if in_game else _show_setup)
@@ -2250,6 +2316,9 @@ func _show_leaderboard(in_game := false, on_back := Callable(), board_id := "") 
 	quit.pressed.connect(_confirm_leaderboard_quit.bind(in_game, on_back, board_id))
 	box.add_child(quit)
 	box.add_child(_suggestion())
-	box.add_child(_section("or tap anywhere to go back"))
-	for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
-		_on_tap(node, go_back)
+	if compact:
+		_allow_dialog_swipe(box)
+	else:
+		box.add_child(_section("or tap anywhere to go back"))
+		for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
+			_on_tap(node, go_back)

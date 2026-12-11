@@ -136,7 +136,7 @@ func test_board_geometry(board_id: String) -> void:
 
 
 func test_extra_boards() -> void:
-	for board_id in [MapData.MANHATTAN, MapData.STATE]:
+	for board_id in [MapData.MANHATTAN, MapData.STATE, MapData.BROOKLYN]:
 		var game := GameState.new(["A", "B", "C", "D", "E"], 17, true, board_id)
 		var original_offer := game.pending_tickets.duplicate(true)
 		check(GameState.new(["A", "B"], 17, true, board_id).pending_tickets == original_offer,
@@ -157,6 +157,20 @@ func test_extra_boards() -> void:
 			Bot.take_turn(restored)
 			guard += 1
 		check(restored.phase == "over" and restored.final_scores().size() == 5, "game finishes and scores on " + board_id)
+
+	var brooklyn := GameState.new(["A", "B"], 7, false, MapData.BROOKLYN)
+	var routes: Array = brooklyn.board.routes
+	var six_train_routes := routes.filter(func(track): return track.length == 6)
+	check(six_train_routes.size() >= 2, "Brooklyn offers multiple six-train claims")
+	if not six_train_routes.is_empty():
+		var track: Dictionary = six_train_routes[0]
+		var color: String = track.color if track.color != "gray" else "red"
+		brooklyn.keep_tickets([0, 1])
+		brooklyn.keep_tickets([0, 1])
+		brooklyn.players[0].hand = {color: 6}
+		check(brooklyn.claim_route(routes.find(track), color) == ""
+			and brooklyn.players[0].score == 15 and brooklyn.players[0].trains == brooklyn.starting_trains(2) - 6,
+			"a six-train claim pays 15 points and spends six trains")
 
 
 func _init() -> void:

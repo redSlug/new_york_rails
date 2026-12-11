@@ -4,6 +4,7 @@ extends RefCounted
 const NYC := "nyc"
 const MANHATTAN := "manhattan"
 const STATE := "ny_state"
+const BROOKLYN := "brooklyn"
 const EXTRA_BOARDS := preload("res://core/extra_boards.gd")
 
 # A schematic map in the spirit of the subway diagram: neighborhoods sit on a loose grid inside a
@@ -98,7 +99,7 @@ const NYC_LABELS := {
 static var ROUTES: Array = _build_routes()
 static var BOARDS := {
 	NYC: {
-		"title": "New York City", "description": "29 neighborhoods across the five boroughs",
+		"title": "New York City", "short_title": "NYC", "description": "29 neighborhoods across the five boroughs",
 		"cities": CITIES, "routes": ROUTES, "tickets": TICKETS, "short_names": NYC_SHORT_NAMES,
 		"bounds": Rect2(0, -90, 1230, 890), "labels": NYC_LABELS,
 	},
@@ -111,7 +112,7 @@ static var BOARDS := {
 		"labels": {"DOWNTOWN": Vector2(220, 70), "MIDTOWN": Vector2(600, 70), "UPTOWN": Vector2(1000, 70)},
 	},
 	STATE: {
-		"title": "New York State", "description": "Regional hubs and cross-state corridors",
+		"title": "New York State", "short_title": "NY State", "description": "Regional hubs and cross-state corridors",
 		"cities": EXTRA_BOARDS.STATE_CITIES, "routes": _build_routes(EXTRA_BOARDS.STATE_CITIES, 235.0, 56.0),
 		"tickets": EXTRA_BOARDS.STATE_TICKETS, "short_names": EXTRA_BOARDS.STATE_SHORT_NAMES,
 		"starting_trains": {2: 40, 3: 35, 4: 31, 5: 26}, "max_ticket_cost": 18,
@@ -120,10 +121,20 @@ static var BOARDS := {
 			"SOUTHERN TIER": Vector2(410, 718), "HUDSON VALLEY": Vector2(955, 772),
 			"LONG ISLAND": Vector2(1320, 793)},
 	},
+	BROOKLYN: {
+		"title": "Brooklyn", "description": "Longer track claims from the East River to the shore",
+		"cities": EXTRA_BOARDS.BROOKLYN_CITIES,
+		"routes": _build_routes(EXTRA_BOARDS.BROOKLYN_CITIES, 330.0, 46.0, 6),
+		"tickets": EXTRA_BOARDS.BROOKLYN_TICKETS, "short_names": EXTRA_BOARDS.BROOKLYN_SHORT_NAMES,
+		"starting_trains": {2: 42, 3: 40, 4: 38, 5: 35}, "max_ticket_cost": 16,
+		"bounds": Rect2(0, -55, 1245, 935),
+		"labels": {"EAST RIVER": Vector2(321, 45), "NORTH BROOKLYN": Vector2(1010, 60),
+			"SOUTH SHORE": Vector2(765, 863)},
+	},
 }
 
 
-static func _build_routes(cities: Dictionary = CITIES, max_edge: float = MAX_EDGE, train_unit: float = 65.0) -> Array:
+static func _build_routes(cities: Dictionary = CITIES, max_edge: float = MAX_EDGE, train_unit: float = 65.0, max_length: int = 5) -> Array:
 	var names: Array = cities.keys()
 	var cand := []
 	for i in names.size():
@@ -143,7 +154,7 @@ static func _build_routes(cities: Dictionary = CITIES, max_edge: float = MAX_EDG
 		var d: float = cities[e[0]].distance_to(cities[e[1]])
 		out.append({
 			"a": e[0], "b": e[1],
-			"length": clampi(roundi((d - 15.0) / train_unit), 1, 5),
+			"length": clampi(roundi((d - 15.0) / train_unit), 1, max_length),
 			"color": ROUTE_COLORS[i % ROUTE_COLORS.size()],
 		})
 	return out
