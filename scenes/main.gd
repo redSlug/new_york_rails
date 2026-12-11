@@ -881,6 +881,8 @@ func _build_setup() -> void:
 	for state in ["normal", "hover", "pressed"]:
 		var style := _box(Color("405971") if state == "hover" else Color("31465b"))
 		style.border_color = Color("839ab5")
+		style.content_margin_left = 8 if compact else 12
+		style.content_margin_right = style.content_margin_left
 		generate.add_theme_stylebox_override(state, style)
 	if compact:
 		generate.add_theme_font_size_override("font_size", 13)
