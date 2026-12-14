@@ -6,6 +6,7 @@ const MAX_BOTS := 4
 const NAME_LENGTH := 12
 const SIDE_W := 116.0  # width of the right-hand button column on phones
 const DARK_TEXT := ["yellow", "white"]
+const LOGO := preload("res://assets/logo.png")  # subway-sign logo on the start screen
 
 var g: GameState
 var map_view: MapView
@@ -30,6 +31,7 @@ var setup_color := 0  # index into MapView.PLAYER_COLORS
 var setup_style := 0  # index into ClaimArt.STYLES
 var setup_name := ""  # the human's name; empty plays as "You"
 var setup_bots := 1
+var setup_bot_level := Bot.REGULAR
 var setup_board := MapData.NYC
 var setup_route_preview: GameState
 var compact := false  # phone-sized window: the map fills the screen, controls float at the edges
@@ -136,6 +138,7 @@ func _process(delta: float) -> void:
 
 func _ready() -> void:
 	setup_bots = clampi(HighScore.saved_bots(), 1, MAX_BOTS)
+	setup_bot_level = HighScore.saved_bot_level()
 	ThemeDB.fallback_font = load("res://assets/DejaVuSans.ttf")  # the built-in font lacks arrows and stars, and a web build has no system fonts to borrow
 	_build_ui()
 	get_window().size_changed.connect(_apply_layout)
@@ -844,11 +847,13 @@ func _build_setup() -> void:
 	var box := _open_overlay(true)
 	dialog_rebuild = _build_setup
 	box.custom_minimum_size = Vector2(0 if compact else 640.0, 0)  # on a phone the content decides, so nothing gets clipped
-	var title := Label.new()
-	title.text = "New York Rails"
-	title.add_theme_font_size_override("font_size", 24 if compact else 40)
-	title.add_theme_color_override("font_color", Color("ffd400"))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var title := TextureRect.new()  # the subway-sign logo, drawn at 2x so it stays sharp
+	title.texture = LOGO
+	title.tooltip_text = "New York Rails"
+	title.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	title.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	title.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # shown well below its 840 px, so smooth the shrink
+	title.custom_minimum_size = Vector2(0, 64 if compact else 110)
 	box.add_child(title)
 	var best_label := _section("")
 	best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -946,6 +951,35 @@ func _build_setup() -> void:
 				HighScore.save_bots(n))
 		row.add_child(b)
 	left.add_child(row)
+
+	left.add_child(_section("How good are the bots?"))
+	var level_row := HBoxContainer.new()
+	level_row.add_theme_constant_override("separation", 6 if compact else 10)
+	var level_group := ButtonGroup.new()
+	var level_tips := {
+		Bot.EASY: "Easy: keeps few tickets and makes loose moves.",
+		Bot.REGULAR: "Regular: the bots as they have always played.",
+		Bot.MEDIUM: "Medium: keeps only the tickets it can finish, with the odd loose move.",
+		Bot.HARD: "Hard: plans every ticket together, counts the turns left and blocks your track.",
+	}
+	for level in Bot.LEVELS:
+		var b := Button.new()
+		b.text = Bot.LEVEL_NAMES[level]
+		b.tooltip_text = level_tips[level]
+		b.toggle_mode = true
+		b.button_group = level_group
+		b.button_pressed = level == setup_bot_level
+		b.custom_minimum_size = Vector2(0, 36) if compact else Vector2(0, 48)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 13 if compact else 18)
+		b.add_theme_stylebox_override("pressed", selected_bot_style)
+		b.add_theme_stylebox_override("hover_pressed", selected_bot_style)
+		b.pressed.connect(func() -> void:
+			if level != setup_bot_level:
+				setup_bot_level = level
+				HighScore.save_bot_level(level))
+		level_row.add_child(b)
+	left.add_child(level_row)
 
 	right.add_theme_constant_override("separation", 16 if compact else 20)
 	var route_options := VBoxContainer.new()
@@ -1231,6 +1265,8 @@ func _start_game(friend: Dictionary = {}) -> void:
 	var best_opening := setup_route_preview != null
 	var seed_value := setup_route_preview.rng.seed if best_opening else randi()
 	g = GameState.new(names, seed_value, best_opening, setup_board)
+	for i in range(1, g.players.size()):
+		g.players[i]["level"] = setup_bot_level
 	setup_route_preview = null
 	bot_log = {}
 	last_human_claim = -1

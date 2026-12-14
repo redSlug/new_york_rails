@@ -75,6 +75,18 @@ static func save_bots(count: int) -> void:
 	cfg.save(path)
 
 
+## The bot level picked on the setup screen (one of Bot.LEVELS); the original bots until one is picked.
+static func saved_bot_level() -> String:
+	var level = _load().get_value("player", "bot_level", Bot.REGULAR)
+	return level if level in Bot.LEVELS else Bot.REGULAR
+
+
+static func save_bot_level(level: String) -> void:
+	var cfg := _load()
+	cfg.set_value("player", "bot_level", level)
+	cfg.save(path)
+
+
 static func _entries_key(board_id: String) -> String:
 	return "entries" if board_id == MapData.NYC else "entries_" + board_id
 

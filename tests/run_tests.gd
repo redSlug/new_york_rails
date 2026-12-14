@@ -293,12 +293,37 @@ func _init() -> void:
 			all_tickets += gs.players[s.player].tickets.size()
 	print("avg turns per bot game: ", total_turns / 30, "  tickets completed: ", done_tickets, "/", all_tickets)
 
+	# Every bot level finishes games on every board, and stays legal on both draws of a turn
+	for level in Bot.LEVELS:
+		for board_id in MapData.BOARDS:
+			for seed_value in 3:
+				var lg := GameState.new(["A", "B", "C"], 100 + seed_value, false, board_id)
+				for p in lg.players:
+					p["level"] = level
+				var guard := 0
+				while lg.phase != "over" and guard < 2000:
+					Bot.take_turn(lg)
+					check(["up", "down", "claim", "tickets", "pass"].has(Bot.last_event.kind), "%s bot reports a known move" % level)
+					guard += 1
+				check(lg.phase == "over", "%s bots finish a game on %s (seed %d)" % [level, board_id, seed_value])
+				check(not lg.claimed.is_empty(), "%s bots claim track on %s" % [level, board_id])
+	var mixed := GameState.new(["A", "B", "C", "D"], 5)
+	for i in Bot.LEVELS.size():
+		mixed.players[i]["level"] = Bot.LEVELS[i]
+	check(Bot.level_of(mixed, 0) == Bot.EASY and Bot.level_of(mixed, 3) == Bot.HARD, "each bot keeps its own level")
+	check(Bot.level_of(GameState.new(["A", "B"], 5), 1) == Bot.REGULAR, "bots without a level play the original way")
+	var restored_levels := GameState.from_dict(mixed.to_dict())
+	check(restored_levels.players[3].level == Bot.HARD, "bot levels survive a save")
+
 	# High score file (written to a throwaway path, never the real one)
 	HighScore.path = "user://test_highscore.cfg"
 	DirAccess.remove_absolute(HighScore.path)
 	check(HighScore.saved_bots() == 1, "new players default to one bot")
 	HighScore.save_bots(3)
 	check(HighScore.saved_bots() == 3, "bot selection is saved before any game is played")
+	check(HighScore.saved_bot_level() == Bot.REGULAR, "new players start with the original bots")
+	HighScore.save_bot_level(Bot.HARD)
+	check(HighScore.saved_bot_level() == Bot.HARD, "bot level is saved")
 	check(HighScore.best().is_empty(), "no high score before any game")
 	check(HighScore.submit(40, 2, "Sam") == 1, "first score is a record")
 	check(HighScore.best().score == 40 and HighScore.best().bots == 2, "record is stored")
