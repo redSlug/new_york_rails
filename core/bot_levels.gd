@@ -2,18 +2,24 @@ class_name BotLevels
 extends RefCounted
 ## The easy, medium and hard bots. The regular bot (the original one) lives in Bot.
 ##
-## Easy: keeps the cheapest tickets it must, never asks for more, and often wastes a turn on a blind draw
-## or a stray route.
-## Medium: plans all its tickets together so they share track, keeps only tickets it has trains for,
-## draws the colors its next routes are short of, and saves face-up wilds for when they help.
-## Hard: medium, plus it judges how many turns are left, drops tickets it can't finish, claims bottleneck
-## and contested track first, and in the last round grabs whatever scores most.
+## Easy: keeps the cheapest tickets it must, never asks for more, and half the time wastes a turn on a
+## blind draw or a stray route.
+## Medium: keeps only the tickets its trains can cover, draws the colors its next routes are short of,
+## and saves face-up wilds for when they help, but a quarter of the time makes a loose move.
+## Hard: no loose moves. It plans all its tickets together so they share track and use fewer, longer
+## routes, judges how many turns are left, drops tickets it can't finish, claims bottleneck and contested
+## track first, cuts an opponent's network where two pieces are about to join, and in the last round
+## grabs whatever scores most.
 ## Bots only use what a player at the table could see: their own hand and tickets, the board, the
 ## face-up cards and how many trains everyone has left.
 
-const EASY_SLIP := 0.35  # chance an easy bot makes a random move instead of a sensible one
+const EASY_SLIP := 0.5  # chance an easy bot makes a random move instead of a sensible one
+const MEDIUM_SLIP := 0.25  # chance a medium bot makes a loose move instead of following its plan
 const MEDIUM_BUDGET := 0.8  # medium bots plan to use this share of their trains on tickets
 const OVER_BUDGET_PENALTY := 2.5  # points a ticket plan loses per train it needs beyond the budget
+const HARD_ROUTE_OVERHEAD := 1.0  # extra cost hard bots give each route in a plan: fewer, longer routes take fewer turns and score more
+
+static var _overhead := 0.0  # route overhead for the bot planning right now
 
 
 # ---- Easy ----
@@ -22,11 +28,7 @@ static func easy_turn(g: GameState, pi: int) -> String:
 	if not g.pending_tickets.is_empty():
 		return _keep_cheapest(g)
 	if g.rng.randf() < EASY_SLIP:
-		if g.draws_this_turn == 0 and g.rng.randf() < 0.5:
-			var any: Array = _claimable(g, range(g.board.routes.size()))
-			if not any.is_empty():
-				return _claim(g, any[g.rng.randi_range(0, any.size() - 1)])
-		return _draw_blind(g)
+		return _loose_move(g)
 	var trains: int = g.players[pi].trains
 	var needed: Array = Bot._needed_routes(g, pi).filter(func(ri): return g.board.routes[ri].length <= trains)
 	var claimable := _claimable(g, needed)
@@ -45,6 +47,15 @@ static func easy_turn(g: GameState, pi: int) -> String:
 	return _draw_blind(g)
 
 
+# A blind draw, or half the time a random route that may not help at all.
+static func _loose_move(g: GameState) -> String:
+	if g.draws_this_turn == 0 and g.rng.randf() < 0.5:
+		var any: Array = _claimable(g, range(g.board.routes.size()))
+		if not any.is_empty():
+			return _claim(g, any[g.rng.randi_range(0, any.size() - 1)])
+	return _draw_blind(g)
+
+
 # Keeps just the cheapest tickets it has to.
 static func _keep_cheapest(g: GameState) -> String:
 	var order := range(g.pending_tickets.size())
@@ -58,9 +69,12 @@ static func _keep_cheapest(g: GameState) -> String:
 # ---- Medium and hard ----
 
 static func smart_turn(g: GameState, pi: int, hard: bool) -> String:
+	_overhead = HARD_ROUTE_OVERHEAD if hard else 0.0
 	var adj := _adjacency(g)
 	if not g.pending_tickets.is_empty():
 		return _keep_tickets(g, pi, hard, adj)
+	if not hard and g.rng.randf() < MEDIUM_SLIP:
+		return _loose_move(g)
 	var p: Dictionary = g.players[pi]
 	var plan := _active_plan(g, pi, hard, adj)
 	var needed: Array = plan.routes.filter(func(ri): return g.board.routes[ri].length <= p.trains)
@@ -89,6 +103,11 @@ static func smart_turn(g: GameState, pi: int, hard: bool) -> String:
 		claimable.sort_custom(func(a, b): return score[a] > score[b])
 		return _claim(g, claimable[0])
 
+	if hard and can_claim:
+		var block := _best_block(g, pi, plan, adj)
+		if block >= 0:
+			return _claim(g, block)
+
 	if needed.is_empty() and can_claim:
 		# Every ticket is done or out of reach: take more if there is time, otherwise score track.
 		var room: float = _capacity(g, pi) if hard else float(p.trains)
@@ -114,7 +133,9 @@ static func _active_plan(g: GameState, pi: int, hard: bool, adj: Dictionary) -> 
 		if not g.is_connected_by(pi, t.a, t.b):
 			open.append(t)
 	if not hard:
+		# Medium routes each ticket on its own cheapest path, like the regular bot.
 		var all_plan := _joint_plan(g, pi, open, adj)
+		all_plan["routes"] = Bot._needed_routes(g, pi)
 		all_plan["tickets"] = open
 		all_plan["dropped"] = 0
 		return all_plan
@@ -186,6 +207,74 @@ static func _keep_tickets(g: GameState, pi: int, hard: bool, adj: Dictionary) ->
 	g.keep_tickets(best_keep)
 	Bot.last_event = {"kind": "tickets", "kept": n}
 	return "kept %d ticket%s" % [n, "" if n == 1 else "s"]
+
+
+# A short route that cuts an opponent's network from where it is clearly heading, or -1. Uses only
+# their claimed track: two pieces of their network a few trains apart probably belong to one ticket.
+static func _best_block(g: GameState, pi: int, plan: Dictionary, adj: Dictionary) -> int:
+	var spare: float = _capacity(g, pi) - plan.cost
+	var best := -1
+	var best_value := 5.0  # worth a turn only when it costs them this many extra trains or more
+	for o in g.players.size():
+		if o == pi:
+			continue
+		var pieces := _components(g, o)
+		for i in pieces.size():
+			for j in range(i + 1, pieces.size()):
+				var link := _path_between(g, o, pieces[i], pieces[j], adj, -1)
+				if link.cost < 0 or link.cost > 6:
+					continue
+				for ri in link.routes:
+					var r: Dictionary = g.board.routes[ri]
+					if r.length > 3 or r.length + 2 > spare or g.claim_options(ri).is_empty():
+						continue
+					var detour := _path_between(g, o, pieces[i], pieces[j], adj, ri)
+					var value := 10.0 if detour.cost < 0 else float(detour.cost - link.cost)
+					value -= r.length * 0.5
+					if value > best_value:
+						best_value = value
+						best = ri
+	return best
+
+
+# The connected pieces of a player's track, each as an Array of stops.
+static func _components(g: GameState, o: int) -> Array:
+	var links := {}
+	for ri in g.claimed:
+		if g.claimed[ri] == o:
+			var r: Dictionary = g.board.routes[ri]
+			links[r.a] = links.get(r.a, []) + [r.b]
+			links[r.b] = links.get(r.b, []) + [r.a]
+	var seen := {}
+	var out: Array = []
+	for start in links:
+		if seen.has(start):
+			continue
+		var piece: Array = []
+		var stack := [start]
+		seen[start] = true
+		while not stack.is_empty():
+			var c = stack.pop_back()
+			piece.append(c)
+			for n in links[c]:
+				if not seen.has(n):
+					seen[n] = true
+					stack.append(n)
+		out.append(piece)
+	return out
+
+
+# Cheapest way for player o to join two pieces of their network, plain train counts.
+static func _path_between(g: GameState, o: int, from: Array, to: Array, adj: Dictionary, avoid: int) -> Dictionary:
+	var saved := _overhead
+	_overhead = 0.0
+	var best := {"cost": -1, "routes": []}
+	for a in from:
+		var p := _path_to_any(g, o, a, to, adj, avoid)
+		if p.cost >= 0 and (best.cost < 0 or p.cost < best.cost):
+			best = p
+	_overhead = saved
+	return best
 
 
 # Higher is claimed first: long routes, routes that are hard to replace, and routes opponents are near.
@@ -370,9 +459,16 @@ static func _joint_plan(g: GameState, pi: int, tickets: Array, adj: Dictionary, 
 # Cheapest link from a to b: own track and `free` routes cost nothing, others' track is blocked.
 # Returns {cost, routes} with the routes still to claim; cost is -1 if there is no way through.
 static func _path(g: GameState, pi: int, a: String, b: String, free: Dictionary, adj: Dictionary, avoid: int = -1) -> Dictionary:
+	return _path_to_any(g, pi, a, [b], adj, avoid, free)
+
+
+# As _path, to whichever of `goals` is cheapest to reach.
+static func _path_to_any(g: GameState, pi: int, a: String, goals: Array, adj: Dictionary, avoid: int = -1, free: Dictionary = {}) -> Dictionary:
 	var dist := {a: 0.0}
+	var trains := {a: 0}
 	var prev := {}
 	var done := {}
+	var reached := ""
 	while true:
 		var u := ""
 		var best := INF
@@ -380,7 +476,10 @@ static func _path(g: GameState, pi: int, a: String, b: String, free: Dictionary,
 			if not done.has(c) and dist[c] < best:
 				best = dist[c]
 				u = c
-		if u == "" or u == b:
+		if u == "":
+			break
+		if u in goals:
+			reached = u
 			break
 		done[u] = true
 		for ri in adj.get(u, []):
@@ -388,27 +487,29 @@ static func _path(g: GameState, pi: int, a: String, b: String, free: Dictionary,
 				continue
 			var r: Dictionary = g.board.routes[ri]
 			var v: String = r.b if r.a == u else r.a
-			var w := float(r.length)
+			var t: int = r.length
 			if g.claimed.has(ri):
 				if g.claimed[ri] != pi:
 					continue
-				w = 0.0
+				t = 0
 			elif free.has(ri):
-				w = 0.0
+				t = 0
+			var w := float(t) + (_overhead if t > 0 else 0.0)
 			if dist[u] + w < dist.get(v, INF):
 				dist[v] = dist[u] + w
+				trains[v] = trains[u] + t
 				prev[v] = ri
-	if not dist.has(b):
+	if reached == "":
 		return {"cost": -1, "routes": []}
 	var routes: Array = []
-	var city := b
+	var city := reached
 	while prev.has(city):
 		var ri: int = prev[city]
 		if not g.claimed.has(ri) and not free.has(ri):
 			routes.append(ri)
 		var r: Dictionary = g.board.routes[ri]
 		city = r.a if r.b == city else r.b
-	return {"cost": int(dist[b]), "routes": routes}
+	return {"cost": trains[reached], "routes": routes}
 
 
 # Whether a and b would be linked through this player's track if they also owned `extra`.

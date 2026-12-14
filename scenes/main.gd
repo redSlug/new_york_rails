@@ -887,8 +887,8 @@ func _build_setup() -> void:
 	var level_tips := {
 		Bot.EASY: "Easy: keeps few tickets and makes loose moves.",
 		Bot.REGULAR: "Regular: the bots as they have always played.",
-		Bot.MEDIUM: "Medium: plans its tickets together and keeps only what it can finish.",
-		Bot.HARD: "Hard: also counts the turns left and grabs bottleneck and contested track first.",
+		Bot.MEDIUM: "Medium: keeps only the tickets it can finish, with the odd loose move.",
+		Bot.HARD: "Hard: plans every ticket together, counts the turns left and blocks your track.",
 	}
 	for level in Bot.LEVELS:
 		var b := Button.new()

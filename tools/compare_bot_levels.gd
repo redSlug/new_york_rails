@@ -3,19 +3,23 @@ extends SceneTree
 ##
 ##   godot --headless --script tools/compare_bot_levels.gd
 ##   godot --headless --script tools/compare_bot_levels.gd -- --seeds=50 --board=brooklyn
+##   godot --headless --script tools/compare_bot_levels.gd -- --levels=medium,hard
 ##
 ## Two-player matches: every pair of levels, on every board, swapping seats on each seed so going
-## first evens out. Then four-player games with one bot of each level, the seats rotated each game.
+## first evens out. Then, with three or more levels, a game with one bot of each, seats rotated each game.
 ## One JSON line per group. Ties count as half a win for each.
 
 var seeds := 20
 var selected_board := ""
+var levels: Array = Bot.LEVELS
 
 
 func _initialize() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--seeds="):
 			seeds = int(argument.get_slice("=", 1))
+		elif argument.begins_with("--levels="):
+			levels = Array(argument.get_slice("=", 1).split(","))
 		elif argument.begins_with("--board="):
 			selected_board = argument.get_slice("=", 1)
 		else:
@@ -23,20 +27,23 @@ func _initialize() -> void:
 			quit(2)
 			return
 	var boards: Array = MapData.BOARDS.keys() if selected_board == "" else [selected_board]
-	for i in Bot.LEVELS.size():
-		for j in range(i + 1, Bot.LEVELS.size()):
-			var a: String = Bot.LEVELS[i]
-			var b: String = Bot.LEVELS[j]
+	for i in levels.size():
+		for j in range(i + 1, levels.size()):
+			var a: String = levels[i]
+			var b: String = levels[j]
 			var totals := _new_totals([a, b])
 			for board_id in boards:
 				for s in seeds:
 					_play(board_id, [a, b], s, totals)
 					_play(board_id, [b, a], s, totals)
 			_print("2p", boards, totals)
-	var all_totals := _new_totals(Bot.LEVELS)
+	if levels.size() < 3:
+		quit()
+		return
+	var all_totals := _new_totals(levels)
 	for board_id in boards:
 		for s in seeds:
-			var seats := Bot.LEVELS.duplicate()
+			var seats := levels.duplicate()
 			for r in s % seats.size():
 				seats.push_back(seats.pop_front())
 			_play(board_id, seats, s, all_totals)
