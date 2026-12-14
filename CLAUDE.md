@@ -9,7 +9,7 @@ A train-route-building board game set in New York City neighborhoods. You play a
 ## Run and test
 
 - Run: `./play.sh` (or `godot --path .`). The game starts fullscreen on desktop (F11 toggles). In the Godot editor, turn off "Embed Game on Next Play" so F5 opens a real window.
-- Tests: `godot --headless --path . --script tests/run_tests.gd`, and `godot --headless --path . --script tests/test_online.gd` for online play (two game screens linked by a stand-in for the browser connection). Run `godot --headless --path . --import` once after adding new `class_name` scripts. They cover the rules engine, check the map for crossing or overlapping routes, and simulate 30 full five-bot games.
+- Tests: `godot --headless --path . --script tests/run_tests.gd`, and `godot --headless --path . --script tests/test_online.gd` for online play (two game screens linked by a stand-in for the browser connection), and `godot --headless --path . --script tests/test_phone.gd` for the phone layout (ticket picker in the bar, Build before claiming, ticket focus, double-tap zoom, names beside their stops). Run `godot --headless --path . --import` once after adding new `class_name` scripts. They cover the rules engine, check the map for crossing or overlapping routes, and simulate 30 full five-bot games.
 
 ## Layout
 

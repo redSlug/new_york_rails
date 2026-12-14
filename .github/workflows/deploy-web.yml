@@ -49,6 +49,7 @@ jobs:
           godot --headless --import
           godot --headless --script tests/run_tests.gd
           godot --headless --script tests/test_online.gd
+          godot --headless --script tests/test_phone.gd
 
       - name: Export Web
         env:

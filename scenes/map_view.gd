@@ -2,6 +2,7 @@ class_name MapView
 extends Control
 
 signal route_clicked(index: int)
+signal empty_tapped  # a tap on the map that hit no route
 
 const PLAYER_COLORS := [Color("32cd32"), Color("e81c1c"), Color("1c5cff"), Color("ffd400"), Color("8e24aa")]  # lime green first: the human's default
 const CARD_COLORS := {
@@ -61,6 +62,12 @@ var _ticket_pts := {}  # ticket index -> curve points
 var _pressing := false
 var _dragged := false
 var _press_pos := Vector2.ZERO
+var selected_route := -1  # phones: the route you tapped, waiting for Build
+var focus_cities: Array = []  # a ticket's two ends, pulsing while the map is zoomed onto them
+var _focus_time := 0.0
+var _last_tap_ms := -10000
+var _last_tap_pos := Vector2.ZERO
+const DOUBLE_TAP_MS := 320
 
 
 func _ready() -> void:
@@ -160,14 +167,42 @@ func _set_claim_fx(v: float) -> void:
 
 func set_victory_glow(on: bool) -> void:
 	_victory_glow = on
-	set_process(on)
+	set_process(_victory_glow or not focus_cities.is_empty())
 	queue_redraw()
+
+
+# Zooms so both of a ticket's cities fit on screen, and pulses rings around them.
+func focus_on(a: String, b: String) -> void:
+	if not board.cities.has(a) or not board.cities.has(b) or size.x <= 0.0:
+		return
+	focus_cities = [a, b]
+	_focus_time = 0.0
+	zoom = 1.0
+	pan = Vector2.ZERO
+	var pa := _s(board.cities[a])
+	var pb := _s(board.cities[b])
+	var box := Rect2(pa, Vector2.ZERO).expand(pb).grow(70.0)
+	zoom = clampf(minf(size.x / maxf(box.size.x, 1.0), size.y / maxf(box.size.y, 1.0)), 1.0, MAX_ZOOM)
+	pan = size / 2.0 - box.get_center() * zoom
+	_clamp_pan()
+	set_process(true)
+	queue_redraw()
+
+
+func clear_focus() -> void:
+	if focus_cities.is_empty():
+		return
+	focus_cities = []
+	set_process(_victory_glow)
+	reset_view()
 
 
 func _process(delta: float) -> void:
 	if _victory_glow:
 		_victory_time += delta
-		queue_redraw()
+	if not focus_cities.is_empty():
+		_focus_time += delta
+	queue_redraw()
 
 
 # Pixels per map unit on each axis.
@@ -292,7 +327,8 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 			c + Vector2(radius + 3, -radius - 3), c + Vector2(-radius - 3 - w, -radius - 3),
 			c + Vector2(radius + 3, radius + fs), c + Vector2(-radius - 3 - w, radius + fs),
 		]
-		for dist in [28.0, 40.0, 54.0, 72.0, 96.0, 130.0]:  # then rings of spots farther out
+		# then rings of spots a little farther out; never far, so a name can't drift to another part of the map
+		for dist in ([24.0, 34.0] if _phone else [28.0, 40.0, 54.0]):
 			for a in 16:
 				var q: Vector2 = c + Vector2.from_angle(TAU * a / 16.0) * dist
 				spots.append(q + Vector2(-w / 2.0, fs / 2.0 - 3.0))
@@ -313,7 +349,7 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 					for pt in grid.get(Vector2i(cx, cy), []):
 						if clear.has_point(pt) and pt.distance_to(c) > radius + 4.0:
 							cost += 12.0
-			cost += rect.get_center().distance_to(c) * 1.5  # prefer staying next to the dot
+			cost += rect.get_center().distance_to(c) * (6.0 if _phone else 1.5)  # prefer staying next to the dot
 			if not screen.encloses(rect):
 				cost += 8000.0 if _phone else 1000.0
 			if cost < best_cost:
@@ -389,9 +425,22 @@ func _gui_input(event: InputEvent) -> void:
 				_press_pos = event.position
 			else:
 				if _pressing and not _dragged:
-					var i := _pick(event.position)
-					if i >= 0:
-						route_clicked.emit(i)
+					var now := Time.get_ticks_msec()
+					if _phone and now - _last_tap_ms < DOUBLE_TAP_MS and event.position.distance_to(_last_tap_pos) < 40.0:
+						_last_tap_ms = -10000  # a double tap: zoom in on that spot, or back out to the whole map
+						if zoom > 1.2:
+							focus_cities = []
+							reset_view()
+						else:
+							_zoom_at(event.position, 2.5)
+					else:
+						_last_tap_ms = now
+						_last_tap_pos = event.position
+						var i := _pick(event.position)
+						if i >= 0:
+							route_clicked.emit(i)
+						else:
+							empty_tapped.emit()
 				_pressing = false
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_zoom_at(event.position, 1.15)
@@ -458,8 +507,10 @@ func _draw() -> void:
 				var initial: String = str(g.players[owner].name).left(1) if g != null else "Y"
 				ClaimArt._bullet(self, mid, player_colors[owner], initial, 15.0)
 			continue
-		var outline := Color("ffeb3b") if i == hover else Color(0, 0, 0, 0.85)
+		var outline := Color("ffeb3b") if i == hover or i == selected_route else Color(0, 0, 0, 0.85)
 		for seg in _segments(i):
+			if i == selected_route:
+				draw_line(seg[0], seg[1], Color("ffeb3b", 0.55), width + 16.0)
 			draw_line(seg[0], seg[1], outline, width + 4.0)
 			draw_line(seg[0], seg[1], CARD_COLORS[r.color], width)
 
@@ -482,14 +533,19 @@ func _draw() -> void:
 		var c := _s(board.cities[city])
 		draw_circle(c, radius, Color("1b2430"))
 		draw_circle(c, radius - 3, Color("eceff1"))
+	for label in board.labels:  # region names sit in the clear strips above and below the stops; drawn under the stop names, so a name is never hidden by one
+		var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _region_px()).x
+		draw_string(font, _s(board.labels[label]) + Vector2(-lw / 2.0, 0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, _region_px(), Color("33414f"))
+	for city in focus_cities:  # the focused ticket's ends pulse
+		var fc := _s(board.cities[city])
+		var pr := radius + 10.0 + 8.0 * (0.5 + 0.5 * sin(_focus_time * 6.0))
+		draw_arc(fc, pr, 0.0, TAU, 40, Color(0, 0, 0, 0.8), 9.0)
+		draw_arc(fc, pr, 0.0, TAU, 40, Color("ffeb3b"), 5.0)
 	for city in _label_pos:
 		var label: String = board.short_names.get(city, city)
 		var pos: Vector2 = _label_pos[city]
 		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px()).x
 		draw_rect(Rect2(pos.x - 3, pos.y - _font_px(), w + 6, _font_px() + 6), Color(1, 1, 1, 0.95))
 		draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px(), Color("1b2430"))
-	for label in board.labels:  # region names sit in the clear strips above and below the stops
-		var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _region_px()).x
-		draw_string(font, _s(board.labels[label]) + Vector2(-lw / 2.0, 0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, _region_px(), Color("33414f"))
 	if turn_color.a > 0.0:
 		draw_rect(Rect2(Vector2(3, 3), size - Vector2(6, 6)), turn_color, false, 6.0)

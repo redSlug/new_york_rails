@@ -1,0 +1,176 @@
+extends SceneTree
+## The phone layout at a small phone's size (667x375, sideways): the ticket picker in the bar's place,
+## Build before a tap claims a route, a ticket chip zooming onto its cities, double-tap zoom,
+## names staying beside their stops, and how much of the screen the map gets.
+## Run: godot --headless --path . --script tests/test_phone.gd
+
+var failures := 0
+
+
+func check(cond: bool, msg: String) -> void:
+	if not cond:
+		failures += 1
+		print("FAIL: ", msg)
+
+
+func frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _initialize() -> void:
+	run()
+
+
+func click(m: Node, pos: Vector2) -> void:
+	for pressed in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = pressed
+		ev.position = pos
+		m.map_view._gui_input(ev)
+
+
+func run() -> void:
+	create_timer(120.0, true, false, true).timeout.connect(func() -> void:
+		print("FAIL: phone tests timed out")
+		quit(1))
+	for size in [Vector2i(667, 375), Vector2i(844, 390)]:
+		await phone_at(size)
+	print("phone tests done, failures: ", failures)
+	quit(1 if failures > 0 else 0)
+
+
+func phone_at(screen: Vector2i) -> void:
+	await process_frame
+	root.size = screen
+	await process_frame
+	SavedGame.path = "user://test_phone_save.dat"
+	SavedGame.clear()
+	HighScore.path = "user://test_phone_highscore.cfg"
+	if FileAccess.file_exists(HighScore.path):
+		DirAccess.remove_absolute(HighScore.path)
+	var m: Node = load("res://scenes/main.tscn").instantiate()
+	root.add_child(m)
+	await frames(3)
+	m._apply_layout()
+	var tag := "%dx%d: " % [screen.x, screen.y]
+	check(m.compact, tag + "a phone-sized window uses the phone layout")
+	m.setup_bots = 1
+	m.setup_board = MapData.NYC
+	m._start_game()
+	await frames(5)
+
+	# The opening ticket choice replaces the bottom bar instead of covering the map.
+	check(m.picker_panel != null, tag + "the ticket picker opens at the start")
+	check(not m.bar_frame.visible, tag + "the bottom bar steps aside while the picker is up")
+	var picker: Control = m.picker_panel
+	check(picker.size.y <= m.bar_height + 24.0, tag + "the picker is no taller than the bar (%d vs %d)" % [picker.size.y, m.bar_height])
+	var map_bottom: float = m.map_view.get_global_rect().end.y
+	check(picker.get_global_rect().position.y >= map_bottom - 24.0, tag + "the picker leaves the map uncovered")
+	var texts: Array = []
+	for cb in picker.find_children("*", "Button", true, false).filter(func(b) -> bool: return b.toggle_mode):
+		texts.append(cb.text)
+	check(texts.size() >= 2, tag + "the picker lists the tickets")
+	var any_short := false
+	for tk in m.g.pending_tickets:
+		for t in texts:
+			if MapData.NYC_SHORT_NAMES.has(tk.a) and t.contains(MapData.NYC_SHORT_NAMES[tk.a]):
+				any_short = true
+	check(texts.all(func(t: String) -> bool: return not t.contains("\n")), tag + "ticket names fit on one line of text: %s" % [texts])
+	var picker_buttons: Array = picker.find_children("*", "Button", true, false).filter(func(b) -> bool: return not b.toggle_mode)
+	check(picker_buttons.size() == 1, tag + "no copy of the hand or face-up cards in the picker (%d buttons)" % picker_buttons.size())
+	Bot.take_turn(m.g)  # keeps tickets the way the Keep button does
+	m._close_ticket_picker()
+	m.busy = false
+	m._advance()
+	await frames(4)
+	check(m.bar_frame.visible, tag + "the bar comes back after Keep")
+	while m.g.phase == "setup" or m.g.current != m.HUMAN:
+		await frames(2)
+		if m.g.phase == "setup" and m.g.current == m.HUMAN and not m.g.pending_tickets.is_empty():
+			Bot.take_turn(m.g)
+			m._close_ticket_picker()
+			m.busy = false
+			m._advance()
+	await frames(3)
+
+	# The map's share of the screen, with the slimmer bars.
+	var map_rect: Rect2 = m.map_view.get_global_rect()
+	var share: float = map_rect.size.x * map_rect.size.y / float(screen.x * screen.y)
+	print(tag, "map takes %d%% of the screen, bar %d px tall, player pills %d px" % [roundi(share * 100.0), m.bar_height, m.top_frame.get_combined_minimum_size().y])
+	check(share >= 0.6, tag + "the map gets at least 60 percent of the screen (got %d)" % roundi(share * 100.0))
+	check(m.bar_frame.size.y <= 60.0, tag + "the bottom bar is one line (%d px)" % m.bar_frame.size.y)
+
+	# A tap on a route only selects it; Build claims it.
+	var p: Dictionary = m.g.players[m.HUMAN]
+	for c in MapData.COLORS:
+		p.hand[c] = 6
+	var target := -1
+	for i in m.g.board.routes.size():
+		if not m.g.claimed.has(i) and not m.g.claim_options(i).is_empty() and m.g.board.routes[i].color != "gray":
+			target = i
+			break
+	check(target >= 0, tag + "found a route to claim")
+	m._on_route_clicked(target)
+	check(not m.g.claimed.has(target), tag + "one tap doesn't claim a route")
+	check(m.claim_bar.visible and m.map_view.selected_route == target, tag + "one tap shows Build / Cancel")
+	m._on_route_clicked(target)
+	check(not m.g.claimed.has(target), tag + "a second tap on the same route still waits for Build")
+	m._cancel_claim()
+	check(not m.claim_bar.visible and m.map_view.selected_route == -1, tag + "Cancel puts it back")
+	m._on_route_clicked(target)
+	m._confirm_claim()
+	await frames(2)
+	check(m.g.claimed.get(target, -1) == m.HUMAN, tag + "Build claims it")
+	check(not m.claim_bar.visible, tag + "Build closes the bar")
+
+	# Tap a ticket chip: zoom onto its two ends; tap again: the whole map.
+	await frames(2)
+	var chips: Array = m.ticket_line.get_children()
+	check(chips.size() > 0 and m.ticket_scroll.visible, tag + "ticket chips sit in the one-line strip")
+	if chips.size() > 0:
+		chips[0].clicked.emit()
+		await frames(2)
+		check(m.map_view.zoom > 1.0 and m.map_view.focus_cities.size() == 2, tag + "a ticket chip zooms onto its cities")
+		var mv: Control = m.map_view
+		for city in mv.focus_cities:
+			var sp: Vector2 = mv._s(mv.board.cities[city])
+			check(Rect2(Vector2.ZERO, mv.size).has_point(sp), tag + "%s is on screen after focusing" % city)
+		m.ticket_line.get_children()[0].clicked.emit()
+		await frames(2)
+		check(is_equal_approx(m.map_view.zoom, 1.0) and m.map_view.focus_cities.is_empty(), tag + "the same chip again shows the whole map")
+
+	# Double tap on the map zooms in there; again zooms back out.
+	var mv2: Control = m.map_view
+	var spot: Vector2 = mv2.size / 2.0
+	click(m, spot)
+	click(m, spot)
+	check(mv2.zoom > 1.5, tag + "double tap zooms in (zoom %.2f)" % mv2.zoom)
+	await create_timer(0.4).timeout
+	click(m, spot)
+	click(m, spot)
+	check(is_equal_approx(mv2.zoom, 1.0), tag + "double tap again shows the whole map")
+
+	# Every stop's name stays beside its dot on every board.
+	for board_id in MapData.BOARDS:
+		mv2.g = GameState.new(["You", "Ada"], 1, false, board_id)
+		mv2.tickets = []
+		mv2.queue_redraw()
+		await frames(2)
+		var worst := 0.0
+		var worst_city := ""
+		for city in mv2._label_pos:
+			var label: String = mv2.board.short_names.get(city, city)
+			var w := ThemeDB.fallback_font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, mv2._font_px()).x
+			var pos: Vector2 = mv2._label_pos[city]
+			var rect := Rect2(pos.x - 3, pos.y - mv2._font_px(), w + 6, mv2._font_px() + 6)
+			var c: Vector2 = mv2._s(mv2.board.cities[city])
+			var gap := 0.0 if rect.has_point(c) else (c - c.clamp(rect.position, rect.end)).length()
+			if gap > worst:
+				worst = gap
+				worst_city = city
+		print(tag, "%s: farthest name from its dot is %s, %d px" % [board_id, worst_city, roundi(worst)])
+		check(worst <= 40.0, tag + "%s: %s's name is %d px from its dot" % [board_id, worst_city, roundi(worst)])
+	m.queue_free()
+	await frames(2)

@@ -12,7 +12,6 @@ var map_view: MapView
 var score_box: HBoxContainer
 var top_frame: PanelContainer
 var bar_frame: PanelContainer
-var ticket_row: HFlowContainer
 var toast: PanelContainer
 var toast_label: Label
 var toast_tween: Tween
@@ -64,6 +63,13 @@ var game_id := 0  # bumped on restart so a stale bot loop exits
 var celebration_fx: CelebrationFx
 var last_human_claim := -1
 var game_over_place := -1
+var claim_bar: PanelContainer  # phones: "Build this route?" after tapping one, so a stray tap never spends cards
+var claim_label: Label
+var building := false  # set while Build is pressed, so the tap goes through
+var focused_ticket := ""  # phones: the ticket key the map is zoomed onto, from tapping its chip
+var ticket_flow: HFlowContainer  # your ticket badges on desktop, wrapping
+var ticket_line: HBoxContainer  # on a phone, one row that scrolls sideways instead of making the bar taller
+var ticket_scroll: ScrollContainer
 # Online play with a friend (web build only; see scenes/online.gd). The host's browser runs the bots and both send the
 # whole game after every move, so neither side ever has to work out the other's moves.
 var online: Online
@@ -166,6 +172,7 @@ func _build_ui() -> void:
 	add_child(map_view)
 	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_view.route_clicked.connect(_on_route_clicked)
+	map_view.empty_tapped.connect(_cancel_claim)
 
 	# Top strip: one chip per player, and the upper-right buttons on desktop
 	top_frame = PanelContainer.new()
@@ -223,11 +230,20 @@ func _build_ui() -> void:
 	bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	bar.add_theme_constant_override("separation", 40)
 	bar_frame.add_child(bar)
-	ticket_row = HFlowContainer.new()  # your ticket badges, left of the cards
-	ticket_row.custom_minimum_size = Vector2(250, 0)
-	ticket_row.add_theme_constant_override("h_separation", 6)
-	ticket_row.add_theme_constant_override("v_separation", 6)
-	bar.add_child(ticket_row)
+	ticket_flow = HFlowContainer.new()  # your ticket badges, left of the cards
+	ticket_flow.custom_minimum_size = Vector2(250, 0)
+	ticket_flow.add_theme_constant_override("h_separation", 6)
+	ticket_flow.add_theme_constant_override("v_separation", 6)
+	bar.add_child(ticket_flow)
+	ticket_scroll = ScrollContainer.new()  # phones: the badges stay on one line and scroll sideways
+	ticket_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ticket_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	ticket_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ticket_scroll.visible = false
+	bar.add_child(ticket_scroll)
+	ticket_line = HBoxContainer.new()
+	ticket_line.add_theme_constant_override("separation", 4)
+	ticket_scroll.add_child(ticket_line)
 
 	# Phones: a column of big buttons down the right edge, and a tray for the face-up cards
 	side = VBoxContainer.new()
@@ -327,6 +343,30 @@ func _build_ui() -> void:
 	toast_label = Label.new()
 	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast.add_child(toast_label)
+
+	claim_bar = PanelContainer.new()
+	claim_bar.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.97)))
+	claim_bar.visible = false
+	add_child(claim_bar)
+	claim_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	claim_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var claim_row := HBoxContainer.new()
+	claim_row.add_theme_constant_override("separation", 8)
+	claim_bar.add_child(claim_row)
+	claim_label = Label.new()
+	claim_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	claim_row.add_child(claim_label)
+	var build_btn := Button.new()
+	build_btn.text = "Build"
+	build_btn.custom_minimum_size = Vector2(76, 40)
+	_tint_button(build_btn, Color("2e7d32"))
+	build_btn.pressed.connect(_confirm_claim)
+	claim_row.add_child(build_btn)
+	var cancel_btn := Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(76, 40)
+	cancel_btn.pressed.connect(_cancel_claim)
+	claim_row.add_child(cancel_btn)
 
 	celebration_fx = CelebrationFx.new()
 	add_child(celebration_fx)
@@ -439,7 +479,7 @@ func _place_map() -> void:
 	var bottom := compact and hide_bottom
 	var side_hidden := compact and hide_side
 	top_frame.visible = not top
-	bar_frame.visible = not bottom
+	bar_frame.visible = not bottom and not (compact and picker_panel != null)  # phones: the ticket picker sits in its place
 	side.visible = compact and not side_hidden
 	side_peek.visible = side_hidden
 	var inset := _inset()
@@ -1178,6 +1218,9 @@ func _start_game(friend: Dictionary = {}) -> void:
 		if names.all(func(n: String) -> bool: return bot_name.left(1).to_upper() != n.left(1).to_upper()):
 			names.append(bot_name)
 	game_id += 1
+	_cancel_claim()
+	focused_ticket = ""
+	map_view.focus_cities = []
 	map_view.reset_view()
 	map_view.claim_style = setup_style
 	var colors: Array = [MapView.PLAYER_COLORS[setup_color]]  # bots take the remaining colors in order
@@ -1206,6 +1249,7 @@ func _start_game(friend: Dictionary = {}) -> void:
 		net_rev += 1
 		online.send({"t": "start", "v": NetCodec.PROTOCOL, "rev": net_rev, "seat": 1, "game": g.to_dict(), "colors": colors})
 	busy = false
+	_maybe_zoom_tip()
 	_advance()
 
 
@@ -1435,13 +1479,14 @@ func _show_my_tickets() -> void:
 
 
 func _warn(msg: String) -> void:
+	toast.add_theme_stylebox_override("panel", _panel_style(Color("b71c1c", 0.94)))
 	toast_label.text = msg
 	toast.visible = true
 	toast.modulate.a = 1.0
 	if toast_tween != null:
 		toast_tween.kill()
 	toast_tween = create_tween()
-	toast_tween.tween_interval(1.4)
+	toast_tween.tween_interval(2.6)  # long enough to read on a phone
 	toast_tween.tween_property(toast, "modulate:a", 0.0, 0.5)
 	toast_tween.tween_callback(toast.hide)
 
@@ -1494,10 +1539,40 @@ func _on_route_clicked(i: int) -> void:
 	if opts.is_empty():
 		_warn("%s – %s: %s" % [r.a, r.b, g.can_claim(i, r.color if r.color != "gray" else "red")])
 		return
+	if compact and not building:  # phones: a tap picks the route, and only Build claims it
+		map_view.selected_route = i
+		map_view.queue_redraw()
+		claim_label.text = "%s – %s · %d train%s" % [_short(r.a), _short(r.b), r.length, "" if r.length == 1 else "s"]
+		claim_bar.offset_top = map_view.offset_top + 6.0
+		claim_bar.visible = true
+		return
+	_cancel_claim()
 	if r.color == "gray" and opts.size() > 1:  # gray routes: you pick which color to pay with
 		_choose_color(i, opts)
 		return
 	_claim_with(i, opts[0])
+
+
+func _confirm_claim() -> void:
+	var i := map_view.selected_route
+	if i < 0:
+		return
+	building = true
+	_on_route_clicked(i)
+	building = false
+
+
+func _cancel_claim() -> void:
+	if claim_bar != null:
+		claim_bar.visible = false
+	if map_view != null and map_view.selected_route != -1:
+		map_view.selected_route = -1
+		map_view.queue_redraw()
+
+
+# A city as the map writes it, e.g. "Wash. Hts." for Washington Heights.
+func _short(city: String) -> String:
+	return g.board.short_names.get(city, city) if g != null else city
 
 
 func _celebrate_route_claim(route_index: int) -> void:
@@ -1670,10 +1745,42 @@ func _draw_tickets() -> void:
 	_show_ticket_dialog()
 
 
+# Phones: a ticket's chip zooms the map onto its two cities; the same chip again goes back to the whole map.
+func _focus_ticket(key: String, a: String, b: String) -> void:
+	if focused_ticket == key:
+		focused_ticket = ""
+		map_view.clear_focus()
+	else:
+		focused_ticket = key
+		map_view.focus_on(a, b)
+	_refresh()
+
+
+# Shown once, the first time you play on a phone.
+func _maybe_zoom_tip() -> void:
+	if not compact or HighScore.seen_tip("zoom"):
+		return
+	HighScore.mark_tip("zoom")
+	await get_tree().create_timer(1.0).timeout
+	_tip("Tip: pinch or double-tap the map to zoom. Tap a ticket to find it.")
+
+
+func _tip(msg: String) -> void:
+	_warn(msg)
+	toast.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.3, 0.5, 0.95)))
+	toast_tween.kill()
+	toast_tween = create_tween()
+	toast_tween.tween_interval(5.0)
+	toast_tween.tween_property(toast, "modulate:a", 0.0, 0.6)
+	toast_tween.tween_callback(toast.hide)
+
+
 # ---- Refresh ----
 
 func _refresh() -> void:
 	_save_game()
+	if map_view.selected_route >= 0 and (g.current != HUMAN or g.phase != "play" or g.claimed.has(map_view.selected_route)):
+		_cancel_claim()
 	for c in score_box.get_children():
 		score_box.remove_child(c)
 		c.queue_free()
@@ -1697,9 +1804,10 @@ func _refresh() -> void:
 		score_box.add_child(chip)
 	_place_map()
 
-	for c in ticket_row.get_children():
-		ticket_row.remove_child(c)
-		c.queue_free()
+	for holder in [ticket_flow, ticket_line]:
+		for c in holder.get_children():
+			holder.remove_child(c)
+			c.queue_free()
 	var mine_tickets := []
 	for k in g.players[HUMAN].tickets.size():
 		var tk: Dictionary = g.players[HUMAN].tickets[k]
@@ -1709,20 +1817,27 @@ func _refresh() -> void:
 			map_view.hidden_tickets[MapView.ticket_key(tk)] = true  # finishing a ticket unpins it
 		mine_tickets.append({"a": tk.a, "b": tk.b, "points": tk.points, "color": col, "done": done})
 		var tchip := TicketChip.new()
+		tchip.set_compact(compact)
 		tchip.color = col
 		tchip.points = tk.points
 		tchip.done = done
 		tchip.tooltip_text = "%s → %s  (click to show/hide on the map)" % [tk.a, tk.b]
 		var tkey := MapView.ticket_key(tk)
 		tchip.set_shown(not map_view.hidden_tickets.has(tkey))
+		tchip.focused = compact and focused_ticket == tkey
+		var ta: String = tk.a
+		var tb: String = tk.b
 		tchip.clicked.connect(func():
+			if compact:  # phones: tap a ticket to zoom onto its two ends, tap again to see the whole map
+				_focus_ticket(tkey, ta, tb)
+				return
 			if done:
 				_warn("Finished tickets can't be pinned")
 				return
 			map_view.toggle_ticket(tkey)
 			tchip.set_shown(not map_view.hidden_tickets.has(tkey))
 			_sync_lines_button())
-		ticket_row.add_child(tchip)
+		(ticket_line if compact else ticket_flow).add_child(tchip)
 	map_view.tickets = mine_tickets
 	_sync_lines_button()
 
@@ -1746,12 +1861,12 @@ func _hand_row(small: bool) -> HBoxContainer:
 	for card in MapData.COLORS + [GameState.WILD]:
 		var n: int = g.players[HUMAN].hand.get(card, 0)
 		var pc := PanelContainer.new()
-		pc.custom_minimum_size = Vector2(34, 44) if small else Vector2(60, 84)
+		pc.custom_minimum_size = Vector2(28, 36) if small else Vector2(60, 84)
 		pc.add_theme_stylebox_override("panel", _rainbow() if card == GameState.WILD else _box(MapView.CARD_COLORS[card]))
 		pc.modulate.a = 1.0 if n > 0 else 0.35
 		var l := Label.new()
-		l.text = "★\n%d" % n if card == GameState.WILD else "%d" % n
-		l.add_theme_font_size_override("font_size", 13 if small else 22)
+		l.text = ("★%d" if small else "★\n%d") % n if card == GameState.WILD else "%d" % n
+		l.add_theme_font_size_override("font_size", 12 if small else 22)
 		if card == GameState.WILD:
 			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 			l.add_theme_constant_override("outline_size", 5)
@@ -1765,15 +1880,16 @@ func _hand_row(small: bool) -> HBoxContainer:
 
 func _rebuild_bar() -> void:
 	for c in bar.get_children():
-		if c == ticket_row:
+		if c == ticket_flow or c == ticket_scroll:
 			continue
 		bar.remove_child(c)
 		c.queue_free()
 	var live := g.phase == "play" and g.current == HUMAN and g.pending_tickets.is_empty()
 
 	bar.add_theme_constant_override("separation", 12 if compact else 40)
-	ticket_row.custom_minimum_size = Vector2(0 if compact else 250, 0)
-	ticket_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_FILL
+	ticket_flow.visible = not compact
+	ticket_scroll.visible = compact
+	ticket_scroll.custom_minimum_size.y = 30.0 if compact else 0.0
 	draw_button.disabled = not live
 	tickets_button.disabled = not live or g.draws_this_turn > 0 or g.ticket_deck.is_empty()
 	if not live and not holding:
@@ -1819,7 +1935,9 @@ func _rebuild_bar() -> void:
 	hand.add_child(_hand_row(compact))
 	bar.add_child(hand)
 	if compact:
-		bar.move_child(ticket_row, -1)  # cards on the left, ticket badges beside them
+		bar.move_child(ticket_scroll, -1)  # cards on the left, ticket badges beside them on one line
+	else:
+		bar.move_child(ticket_flow, 0)
 
 	# The map ends where the bottom strip begins, so the strip never covers it.
 	# It only ever grows, so the map doesn't jump when the bar's height wobbles.
@@ -1977,6 +2095,8 @@ func _close_ticket_picker() -> void:
 	if ticket_overlay != null:
 		ticket_overlay.queue_free()
 		ticket_overlay = null
+	if map_view != null:
+		_place_map()
 
 
 func _close_overlay() -> void:
@@ -2009,54 +2129,37 @@ func _show_ticket_dialog() -> void:
 	panel.offset_left = 8.0 + _inset().w
 	panel.offset_right = _frame_right()
 	panel.offset_bottom = -(6.0 + _inset().z)
-	panel.custom_minimum_size.y = bar_frame.size.y
+	panel.custom_minimum_size.y = bar_height if compact else bar_frame.size.y  # it takes the bottom bar's place, at the bar's height
 	panel.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.98)))
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 10)
+		margin.add_theme_constant_override("margin_" + side, 4 if compact else 10)
 	panel.add_child(margin)
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 6)
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	margin.add_child(stack)
-	var cards := HBoxContainer.new()  # your cards on the left, the face-up cards and deck on the right
-	cards.add_theme_constant_override("separation", 6)
-	cards.add_child(_hand_row(true))
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cards.add_child(gap)
-	var market := HBoxContainer.new()
-	market.add_theme_constant_override("separation", 3)
-	for card in g.face_up:
-		var mb := _card_button(card if card != "" else "gray", "★" if card == GameState.WILD else "")
-		mb.custom_minimum_size = Vector2(30, 44)
-		mb.disabled = true  # you can't draw cards while taking tickets; this is a look at what's out there
-		market.add_child(mb)
-	var deck := _card_button("gray", "%d" % (g.train_deck.size() + g.discard.size()))
-	deck.custom_minimum_size = Vector2(38, 44)
-	deck.add_theme_font_size_override("font_size", 13)
-	deck.disabled = true
-	market.add_child(deck)
-	cards.add_child(market)
-	stack.add_child(cards)  # above the choices, and hidden with Hide all
+	# No copy of your hand or the face-up cards here: they are back in the bar as soon as you press Keep.
 	var suggested_pair := g.opening_shared_trains >= 0
-	if suggested_pair:
+	if suggested_pair and not compact:
 		var note := "Suggested pair shares %d train spaces." % g.opening_shared_trains
 		if g.opening_shared_trains == 0:
 			note = "Suggested pair checked."
 		stack.add_child(_section(note))
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8 if compact else 12)
+	row.add_theme_constant_override("separation", 6 if compact else 12)
 	stack.add_child(row)
 	var title := Label.new()
-	title.text = "⠿ " + ("Keep\n%d+" if compact else "Choose tickets\nkeep at least %d\nchecked ones show on the map") % g.min_keep
-	title.mouse_filter = Control.MOUSE_FILTER_STOP
-	title.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	title.text = ("Keep\n%d+" if compact else "Choose tickets\nkeep at least %d\nchecked ones show on the map") % g.min_keep
+	title.add_theme_font_size_override("font_size", 13 if compact else 16)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(title)
-	_make_draggable(panel, [title, panel])  # so it can be moved off the part of the map you want to see
 
 	var confirm := Button.new()
-	confirm.text = "Keep\nselected"
-	confirm.custom_minimum_size = Vector2(72 if compact else 120, 0)
+	confirm.text = "Keep" if compact else "Keep\nselected"
+	confirm.custom_minimum_size = Vector2(64 if compact else 120, 0)
+	if compact:
+		_tint_button(confirm, Color("2e7d32"))
 	var boxes: Array = []
 	var frames: Array = []
 	var update := func() -> void:
@@ -2078,12 +2181,27 @@ func _show_ticket_dialog() -> void:
 	for tk in g.pending_tickets:
 		var frame := PanelContainer.new()
 		frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var cb := CheckBox.new()
-		cb.text = "%s → %s\n%d pts" % [tk.a, tk.b, tk.points]
-		if compact:
+		var cb: Button
+		if compact:  # a flat toggle, no checkbox icon, names as the map writes them: fits the bar's height
+			cb = Button.new()
+			cb.toggle_mode = true
+			cb.flat = true
+			cb.text = "%s → %s · %d" % [_short(tk.a), _short(tk.b), tk.points]
 			cb.add_theme_font_size_override("font_size", 12)
 			cb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			cb.custom_minimum_size = Vector2(96, 0)
+			cb.custom_minimum_size = Vector2(70, 0)
+			cb.focus_mode = Control.FOCUS_NONE
+			for st in ["normal", "pressed", "hover", "hover_pressed", "focus"]:
+				var pad := StyleBoxEmpty.new()
+				pad.set_content_margin_all(2)
+				cb.add_theme_stylebox_override(st, pad)
+			cb.add_theme_color_override("font_pressed_color", Color.WHITE)
+			cb.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
+			cb.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+		else:
+			cb = CheckBox.new()
+			cb.text = "%s → %s\n%d pts" % [tk.a, tk.b, tk.points]
+		cb.tooltip_text = "%s → %s, %d points" % [tk.a, tk.b, tk.points]
 		cb.button_pressed = not suggested_pair or boxes.size() < 2
 		cb.toggled.connect(func(_on: bool) -> void: update.call())
 		frame.add_child(cb)
@@ -2104,6 +2222,7 @@ func _show_ticket_dialog() -> void:
 		_advance())
 	row.add_child(confirm)
 	update.call()
+	_place_map()
 
 
 func _show_game_over() -> void:

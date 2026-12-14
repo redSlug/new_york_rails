@@ -21,7 +21,7 @@ func _init() -> void:
 
 func set_compact(on: bool, width := 128.0) -> void:
 	compact = on
-	custom_minimum_size = Vector2(width, 58) if on else Vector2(236, 76)
+	custom_minimum_size = Vector2(width, 32) if on else Vector2(236, 76)
 
 
 func _plural(n: int, word: String) -> String:
@@ -38,15 +38,19 @@ func _draw() -> void:
 		bg.set_border_width_all(3)
 	draw_style_box(bg, Rect2(Vector2.ZERO, size))
 
-	if compact:
-		var cc := Vector2(20, size.y / 2.0)
-		draw_circle(cc, 14, color)
-		var iw := font.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-		draw_string(font, cc + Vector2(-iw / 2.0, 5), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("111111"))
-		draw_string(font, Vector2(40, 18), player_name, HORIZONTAL_ALIGNMENT_LEFT, size.x - 40 - 26, 12, Color.WHITE)
-		draw_string(font, Vector2(0, 20), str(score), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 8, 17, Color.WHITE)
-		draw_string(font, Vector2(40, 35), _plural(trains, "train"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 44, 11, Color(1, 1, 1, 0.9))
-		_draw_move(font, 8.0, 52.0, 11, size.x - 12.0)
+	if compact:  # one line: avatar, name, score, with a thin bar of trains left along the bottom
+		var cc := Vector2(15, size.y / 2.0 - 1.0)
+		draw_circle(cc, 11, color)
+		var iw := font.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		draw_string(font, cc + Vector2(-iw / 2.0, 5), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("111111"))
+		var sc := str(score)
+		var sw := font.get_string_size(sc, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		draw_string(font, Vector2(31, 19), player_name, HORIZONTAL_ALIGNMENT_LEFT, size.x - 31 - sw - 12, 12, Color.WHITE)
+		draw_string(font, Vector2(size.x - sw - 7, 20), sc, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+		var bar_w := size.x - 36.0
+		var left := float(trains) / maxf(max_trains, 1)
+		draw_rect(Rect2(31, size.y - 6, bar_w, 3), Color(1, 1, 1, 0.15))
+		draw_rect(Rect2(31, size.y - 6, bar_w * left, 3), color)
 		return
 
 	var c := Vector2(26, size.y / 2.0)
