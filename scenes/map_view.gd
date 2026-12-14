@@ -619,7 +619,10 @@ func _station_points(i: int) -> Array:
 
 
 func _draw_stations(_font: Font, width: float) -> void:
-	var dot := clampf(width * 0.32, 2.5, 4.5)
+	var dot := minf(width * 0.32, _scale().x * 9.0 * 0.22)  # stations are at least 9 map units apart; keep the dots from running together
+	if dot < 2.0:
+		return  # too far out to tell the stations apart: just the lines and stops
+	dot = minf(dot, 4.5)
 	var view := Rect2(Vector2.ZERO, size).grow(10)
 	for i in board.routes.size():
 		for st in _station_points(i):
