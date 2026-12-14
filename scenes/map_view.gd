@@ -34,6 +34,7 @@ var hidden_tickets := {}  # ticket key -> true; hidden from the map, toggled fro
 var show_tickets := true  # toggled by the Mine button (desktop) or Hide/Show pinned (phone)
 var mine_button: Button
 var tickets: Array = []  # your tickets: {a, b, points, color, done}
+var my_seat := 0  # whose routes glow when you win: you are seat 1 when you joined a friend's online game
 var preview: Array = []  # tickets ticked in the choice dialog, shown before you keep them
 var _all_tickets: Array = []
 var flash_route := -1  # route to pulse after a bot claims it
@@ -446,7 +447,7 @@ func _draw() -> void:
 		if g != null and g.claimed.has(i):
 			owner = g.claimed[i]
 		if owner >= 0:
-			if _victory_glow and owner == 0:
+			if _victory_glow and owner == my_seat:
 				var segs := _segments(i)
 				var pulse := 0.28 + 0.28 * sin(_victory_time * 5.0 + float(i))
 				draw_line(segs[0][0], segs[segs.size() - 1][1], Color(1.0, 0.83, 0.0, pulse), width * 2.2 + 16.0)

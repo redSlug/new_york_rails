@@ -3,6 +3,7 @@ name: Deploy web build
 # Every push to main: run the tests, export the Web build, and publish it to the public
 # new_york_rails_play repo, which GitHub Pages serves.
 # Needs the PLAY_DEPLOY_KEY secret: the private half of a write-enabled deploy key on new_york_rails_play.
+# Optional TURN_SERVER_USERNAME and TURN_SERVER_CREDENTIAL secrets: the TURN relay login for online play.
 on:
   push:
     branches: [main]
@@ -47,8 +48,14 @@ jobs:
         run: |
           godot --headless --import
           godot --headless --script tests/run_tests.gd
+          godot --headless --script tests/test_online.gd
 
       - name: Export Web
+        env:
+          # Optional: the Metered TURN relay login for online play (same kind as the Tiles app's). Leave unset and
+          # online play still works, just without the relay for players on strict networks.
+          TURN_USERNAME: ${{ secrets.TURN_SERVER_USERNAME }}
+          TURN_CREDENTIAL: ${{ secrets.TURN_SERVER_CREDENTIAL }}
         run: |
           tools/export_web.sh
 

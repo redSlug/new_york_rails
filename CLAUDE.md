@@ -9,7 +9,7 @@ A train-route-building board game set in New York City neighborhoods. You play a
 ## Run and test
 
 - Run: `./play.sh` (or `godot --path .`). The game starts fullscreen on desktop (F11 toggles). In the Godot editor, turn off "Embed Game on Next Play" so F5 opens a real window.
-- Tests: `godot --headless --path . --script tests/run_tests.gd`. Run `godot --headless --path . --import` once after adding new `class_name` scripts. They cover the rules engine, check the map for crossing or overlapping routes, and simulate 30 full five-bot games.
+- Tests: `godot --headless --path . --script tests/run_tests.gd`, and `godot --headless --path . --script tests/test_online.gd` for online play (two game screens linked by a stand-in for the browser connection). Run `godot --headless --path . --import` once after adding new `class_name` scripts. They cover the rules engine, check the map for crossing or overlapping routes, and simulate 30 full five-bot games.
 
 ## Layout
 
@@ -26,6 +26,8 @@ A train-route-building board game set in New York City neighborhoods. You play a
 - Windows under 1000 px wide get the phone layout: map fills the screen, buttons down the right edge, pinch to zoom.
 - It is meant to be installed from the browser's "Add to Home screen" so it runs fullscreen and landscape. The web menu says so and has no Full screen button.
 - The web version keeps scores and screen time per browser.
+- Online play with a friend (web only): "Invite a friend" on the new-game screen gives a link (`?room=CODE`); opening it joins the game straight away. `tools/web/net.js` does the connection with PeerJS (vendored `tools/web/peerjs.min.js`, 1.5.4, MIT): PeerJS's free public server introduces the two browsers, then they talk directly over WebRTC. `scenes/online.gd` is the Godot side, `core/net_codec.gd` the message format. The host's browser plays any bots; after every move the mover sends the whole game (`GameState.to_dict`), so there's no move-by-move protocol to keep in step. Online games aren't saved or put on the leaderboard.
+- TURN relay for players on strict networks: Metered (metered.ca, free plan), the same as the Tiles app. The deploy workflow passes the `TURN_SERVER_USERNAME` and `TURN_SERVER_CREDENTIAL` repo secrets to `tools/export_web.sh`, which writes them into `web/net.js`. Without them online play still works on most networks.
 
 ## Not implemented yet
 

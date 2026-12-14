@@ -423,5 +423,31 @@ func _init() -> void:
 	SavedGame.clear()
 	check(not FileAccess.file_exists(SavedGame.path), "clear removes the save")
 
+	# Online play: a game sent between browsers after every move arrives exactly as it left, and two copies
+	# kept in step that way play a whole game to the same end.
+	var host := GameState.new(["Host", "Friend", "Ada"], 21)
+	var msg := NetCodec.decode(NetCodec.encode({"t": "start", "rev": 1, "seat": 1, "game": host.to_dict(), "colors": [Color.RED, Color.BLUE, Color.GREEN]}))
+	check(msg.t == "start" and msg.colors[1] == Color.BLUE, "a start message survives the trip")
+	var friend := NetCodec.game_from(msg)
+	check(friend != null and friend.to_dict() == host.to_dict(), "the friend's copy of the game matches the host's")
+	var steps := 0
+	while host.phase != "over" and steps < 2000:
+		var mover: GameState = friend if host.current == 1 else host  # the friend's browser plays seat 1
+		Bot.take_turn(mover)
+		var sent := NetCodec.decode(NetCodec.encode({"t": "state", "rev": steps + 2, "game": mover.to_dict()}))
+		var arrived := NetCodec.game_from(sent)
+		if mover == friend:
+			host = arrived
+		else:
+			friend = arrived
+		steps += 1
+	check(host.phase == "over" and host.to_dict() == friend.to_dict(), "an online game played by passing the state stays in step to the end")
+	check(typeof(host.claimed.keys()[0]) == TYPE_INT, "claimed routes keep int keys over the wire")
+	check(NetCodec.decode("not a message").is_empty() and NetCodec.decode("").is_empty(), "junk text is no message")
+	check(NetCodec.game_from({"game": {"players": "x"}}) == null, "a malformed game is refused")
+	var bad := host.to_dict()
+	bad.current = 9
+	check(NetCodec.game_from({"game": bad}) == null, "a game whose current player doesn't exist is refused")
+
 	print("tests done, failures: ", failures)
 	quit(1 if failures > 0 else 0)
