@@ -3339,13 +3339,13 @@ func _on_net_pasted(text: String) -> void:
 
 func _on_net_waiting() -> void:
 	if net_screen == "joining" and not net_host:
-		net_status = "Your friend's game isn't open on their screen right now. Still trying… ask them to keep New York Rails open."
+		net_status = "Your friend's game isn't open on their screen right now. Still trying… ask them to switch back to New York Rails and keep it open."
 		_refresh_net_dialog()
 
 
 func _on_net_opened(code: String) -> void:
 	net_code = code
-	net_status = "Waiting for your friend to open the link…"
+	net_status = "Waiting for your friend to open the link… Keep this screen open: your friend can only join while it's on your screen."
 	_refresh_net_dialog()
 
 

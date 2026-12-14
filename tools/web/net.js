@@ -45,8 +45,14 @@
 
 	// How long a friend keeps knocking when the host's game can't be found: a phone that switched to Messages to send
 	// the link, or a tab in the background, drops off the introduction server for a while and comes back.
-	var JOIN_WAIT_MS = 60000;
+	var JOIN_WAIT_MS = 180000;
 	var JOIN_RETRY_MS = 2500;
+	// A knock that gets no answer at all (no game, no "not there"): its message was lost on the way, often into the dead
+	// server link of a page that just woke up. Knock again.
+	var KNOCK_ANSWER_MS = 10000;
+	// A page hidden at least this long may come back with a server link that looks open but is dead (phones, iOS Safari
+	// above all, don't always say so): start a fresh one.
+	var HIDDEN_MS = 2000;
 
 	function makePeer(id) {
 		var options = Object.assign({}, window.nyrPeerServer || {}, { config: { iceServers: iceServers() } }); // nyrPeerServer: a test hook for a local PeerJS server
@@ -91,21 +97,43 @@
 	}
 
 	// A phone puts a page to sleep when it goes to another app; as soon as it is back, get back on the server.
-	function wake() {
-		if (peer && !peer.destroyed && peer.disconnected) {
-			comeBack(peer, true);
+	// fresh: the page was away long enough (or the network changed) that a server link which still looks open may be
+	// dead, with the server no longer passing anything on. Drop it and make a new one under the same room code, unless
+	// the game with the friend is already running (that goes browser to browser and doesn't need the server).
+	function wake(fresh) {
+		var p = peer;
+		if (!p || p.destroyed || !p._nyrOpened) {
+			return;
+		}
+		if (p.disconnected) {
+			comeBack(p, true);
+			return;
+		}
+		if (fresh && !(conn && conn.open)) {
+			p.disconnect(); // fires 'disconnected', which lines up a try; the line below makes it happen now
+			comeBack(p, true);
 		}
 	}
+	var hiddenAt = 0;
 	if (typeof document !== 'undefined' && document.addEventListener) {
 		document.addEventListener('visibilitychange', function () {
-			if (document.visibilityState === 'visible') {
-				wake();
+			if (document.visibilityState === 'hidden') {
+				hiddenAt = Date.now();
+			} else {
+				wake(hiddenAt > 0 && Date.now() - hiddenAt >= HIDDEN_MS);
+				hiddenAt = 0;
 			}
 		});
 	}
 	if (typeof window !== 'undefined' && window.addEventListener) {
-		['pageshow', 'focus', 'online'].forEach(function (name) {
-			window.addEventListener(name, wake);
+		window.addEventListener('pageshow', function (e) {
+			wake(!!(e && e.persisted)); // restored from the back-forward cache: its sockets are gone
+		});
+		window.addEventListener('online', function () {
+			wake(true); // a new network: the old server link is dead even if it doesn't know yet
+		});
+		window.addEventListener('focus', function () {
+			wake(false);
 		});
 	}
 
@@ -196,9 +224,16 @@
 					}
 				});
 				p.on('connection', function (c) {
-					if (p !== peer || conn) {
+					if (p !== peer || (conn && conn.open)) {
 						c.close(); // one friend per game
 						return;
+					}
+					if (conn) {
+						// an earlier knock that never got through (the friend's page went away, or knocked again): the
+						// newest knock is the friend who is there now
+						var old = conn;
+						conn = null;
+						old.close();
 					}
 					wire(c);
 				});
@@ -226,12 +261,21 @@
 				if (p !== peer) {
 					return;
 				}
+				clearTimeout(p._nyrKnock);
 				var old = conn;
 				conn = null;
 				if (old) {
 					old.close();
 				}
-				wire(p.connect(PREFIX + code, { reliable: true }));
+				var c = p.connect(PREFIX + code, { reliable: true });
+				wire(c);
+				// no answer at all: the knock was lost on the way (a dead server link on either side); knock again
+				p._nyrKnock = setTimeout(function () {
+					var answered = c.peerConnection && c.peerConnection.remoteDescription; // the host's game did answer: let the link finish
+					if (p === peer && conn === c && !c.open && !answered && Date.now() < until && !p.disconnected) {
+						knock();
+					}
+				}, window.nyrKnockAnswerMs || KNOCK_ANSWER_MS);
 			}
 			p.on('open', function () {
 				if (p !== peer) {
@@ -242,6 +286,8 @@
 					p._nyrOpened = true;
 					until = Date.now() + (window.nyrJoinWaitMs || JOIN_WAIT_MS);
 					knock();
+				} else if (!(conn && conn.open) && Date.now() < until) {
+					knock(); // back on the server after a drop: a knock sent before it may have been lost
 				}
 			});
 			p.on('error', function (e) {
@@ -269,6 +315,7 @@
 			return false;
 		},
 		leave: leave,
+		wake: wake, // what the page does when it comes back to the screen; also a test hook
 		poll: function () {
 			var out = events;
 			events = [];
