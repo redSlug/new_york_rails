@@ -6,8 +6,12 @@ const MANHATTAN := "manhattan"
 const STATE := "ny_state"
 const BROOKLYN := "brooklyn"
 const SUBWAY := "subway"
+const SUBWAY_A := "subway_a"
+const SUBWAY_B := "subway_b"
+const SUBWAY_C := "subway_c"
 const EXTRA_BOARDS := preload("res://core/extra_boards.gd")
 const SUBWAY_BOARD := preload("res://core/subway_board.gd")
+const OPTS := preload("res://core/subway_options.gd")
 
 # A schematic map in the spirit of the subway diagram: neighborhoods sit on a loose grid inside a
 # rectangle. Manhattan runs down the left edge, the Bronx along the top, Queens on the right,
@@ -103,6 +107,27 @@ const NYC_LABELS := {
 
 static var ROUTES: Array = _build_routes()
 static var BOARDS := {
+	SUBWAY_A: {
+		"title": "Subway: Five Boroughs", "short_title": "5 Boroughs", "description": "34 big stations across all five boroughs",
+		"cities": OPTS.A_CITIES, "routes": _explicit_routes(OPTS.A_CITIES, OPTS.A_ROUTES),
+		"tickets": OPTS.A_TICKETS, "short_names": {}, "colors": SUBWAY_COLORS,
+		"starting_trains": OPTS.A_TRAINS, "max_ticket_cost": OPTS.A_MAX_TICKET,
+		"bounds": OPTS.A_BOUNDS, "labels": {},
+	},
+	SUBWAY_B: {
+		"title": "Subway: Manhattan & Brooklyn", "short_title": "Mhtn & BK", "description": "24 big stations in Manhattan, Brooklyn and western Queens",
+		"cities": OPTS.B_CITIES, "routes": _explicit_routes(OPTS.B_CITIES, OPTS.B_ROUTES),
+		"tickets": OPTS.B_TICKETS, "short_names": {}, "colors": SUBWAY_COLORS,
+		"starting_trains": OPTS.B_TRAINS, "max_ticket_cost": OPTS.B_MAX_TICKET,
+		"bounds": OPTS.B_BOUNDS, "labels": {},
+	},
+	SUBWAY_C: {
+		"title": "Subway: Ring Line", "short_title": "Ring Line", "description": "28 big stations on a clean diagram with a ring line",
+		"cities": OPTS.C_CITIES, "routes": _explicit_routes(OPTS.C_CITIES, OPTS.C_ROUTES),
+		"tickets": OPTS.C_TICKETS, "short_names": {}, "colors": SUBWAY_COLORS,
+		"starting_trains": OPTS.C_TRAINS, "max_ticket_cost": OPTS.C_MAX_TICKET,
+		"bounds": OPTS.C_BOUNDS, "labels": {},
+	},
 	SUBWAY: {
 		"title": "NYC Subway", "short_title": "Subway", "description": "Every real subway station, on the real lines",
 		"cities": SUBWAY_BOARD.SUBWAY_CITIES, "routes": _explicit_routes(SUBWAY_BOARD.SUBWAY_CITIES, SUBWAY_BOARD.SUBWAY_ROUTES),
@@ -158,7 +183,7 @@ static func _explicit_routes(cities: Dictionary, routes: Array) -> Array:
 	for r in routes:
 		var route: Dictionary = r.duplicate()
 		var path: Array = [cities[r.a]]
-		path.append_array(r.path)
+		path.append_array(r.get("path", []))
 		path.append(cities[r.b])
 		route.path = path
 		out.append(route)

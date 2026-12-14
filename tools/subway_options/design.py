@@ -1,0 +1,127 @@
+# Three hand-made subway-inspired boards. Line colors deliberately don't follow the real ones.
+OPTIONS = {}
+
+# ---- A: Five Boroughs: real geography, 34 stops, every borough.
+OPTIONS['a'] = dict(
+  title='Subway: Five Boroughs', short='5 Boroughs', unit=60.0,
+  desc='34 big stations across all five boroughs',
+  stops={
+    'World Trade Center': (160,230), 'Canal St': (270,230), 'W 4 St': (380,230), 'Penn Station': (490,230),
+    'Times Sq': (600,230), 'Columbus Circle': (720,230), '96 St': (840,230), '125 St': (960,230), '168 St': (1080,230),
+    'Fulton St': (190,340), 'Union Sq': (390,340), 'Grand Central': (600,340), 'Lex Av/59 St': (720,340), '86 St': (840,340),
+    '149 St': (980,340), 'Yankee Stadium': (1040,110), 'Fordham': (1180,110), 'Pelham Bay': (1180,420),
+    'Court Sq': (640,460), 'Astoria': (820,450), 'Jackson Hts': (860,560), 'Forest Hills': (960,600),
+    'Flushing': (1080,520), 'Jamaica': (1060,690), 'Woodhaven': (820,670),
+    'Jay St': (230,450), 'Atlantic Av-Barclays': (340,500), 'Williamsburg': (470,430), 'Broadway Jct': (600,580),
+    'Prospect Park': (380,620), 'Bay Ridge': (150,620), 'Coney Island': (300,740), 'Canarsie': (620,720),
+    'St George': (50,420),
+  },
+  lines=[
+    ('blue', ['World Trade Center','Canal St','W 4 St','Penn Station','Times Sq']),
+    ('yellow', ['Times Sq','Columbus Circle','96 St','125 St','168 St']),
+    ('green', ['Fulton St','Union Sq','Grand Central','Lex Av/59 St','86 St','149 St','Pelham Bay']),
+    ('red', ['Fulton St','Jay St','Atlantic Av-Barclays','Prospect Park','Coney Island']),
+    ('orange', ['Union Sq','Atlantic Av-Barclays','Bay Ridge','Coney Island']),
+    ('yellow', ['Union Sq','Williamsburg','Broadway Jct','Canarsie']),
+    ('red', ['Grand Central','Court Sq','Jackson Hts','Flushing']),
+    ('purple', ['Lex Av/59 St','Astoria']),
+    ('yellow', ['Jackson Hts','Forest Hills','Jamaica']),
+    ('purple', ['Broadway Jct','Woodhaven','Jamaica']),
+    ('orange', ['125 St','Yankee Stadium','Fordham']),
+    ('purple', ['168 St','Fordham']),
+    ('blue', ['Fordham','Pelham Bay']),
+    ('purple', ['Penn Station','Union Sq']),
+    ('blue', ['Atlantic Av-Barclays','Broadway Jct']),
+    ('green', ['Prospect Park','Canarsie']),
+    ('purple', ['St George','Bay Ridge']),
+    ('gray', ['World Trade Center','Fulton St']), ('gray', ['W 4 St','Union Sq']), ('gray', ['Times Sq','Grand Central']),
+    ('gray', ['Columbus Circle','Lex Av/59 St']), ('gray', ['96 St','86 St']), ('gray', ['125 St','149 St']),
+    ('gray', ['168 St','Yankee Stadium']), ('gray', ['Court Sq','Williamsburg','Atlantic Av-Barclays']),
+    ('red', ['Canal St','Fulton St']), ('orange', ['Canal St','Union Sq']), ('green', ['Penn Station','Grand Central']),
+    ('red', ['Times Sq','Lex Av/59 St']), ('blue', ['Lex Av/59 St','Court Sq']), ('green', ['Astoria','Jackson Hts']),
+    ('orange', ['86 St','Astoria']), ('orange', ['Flushing','Jamaica']), ('red', ['Pelham Bay','Flushing']),
+    ('orange', ['Prospect Park','Broadway Jct']), ('yellow', ['Bay Ridge','Prospect Park']), ('blue', ['Coney Island','Canarsie']),
+    ('green', ['Woodhaven','Forest Hills']),
+    ('gray', ['St George','World Trade Center']),
+  ],
+  hubs=['Times Sq','Grand Central','Union Sq','Columbus Circle','Atlantic Av-Barclays','Prospect Park','Coney Island',
+        'World Trade Center','Flushing','Jamaica','Yankee Stadium','Fordham','Pelham Bay','Bay Ridge','Canarsie','Astoria',
+        '168 St','St George','Williamsburg','Court Sq','Broadway Jct','Jackson Hts','Penn Station','Fulton St'],
+)
+
+# ---- B: Manhattan & Brooklyn: a tighter map, 24 stops, faster games.
+OPTIONS['b'] = dict(
+  title='Subway: Manhattan & Brooklyn', short='Mhtn & BK', unit=60.0,
+  desc='24 big stations in Manhattan, Brooklyn and western Queens',
+  stops={
+    'World Trade Center': (140,170), 'Canal St': (290,170), 'Penn Station': (450,170), 'Times Sq': (600,170),
+    'Columbus Circle': (760,170), '96 St': (920,170), '125 St': (1080,170),
+    'Fulton St': (160,300), 'Union Sq': (390,300), 'Grand Central': (600,300), 'Lex Av/59 St': (770,300), '86 St': (940,300),
+    'Court Sq': (650,440), 'Astoria': (880,430), 'Jackson Hts': (1060,520),
+    'Jay St': (220,430), 'Atlantic Av-Barclays': (360,510), 'Williamsburg': (520,420), 'Bushwick': (700,570),
+    'Broadway Jct': (880,640), 'Prospect Park': (360,650), 'Crown Hts': (580,660), 'Bay Ridge': (140,650),
+    'Coney Island': (330,780),
+  },
+  lines=[
+    ('green', ['World Trade Center','Canal St','Penn Station','Times Sq','Columbus Circle','96 St','125 St']),
+    ('purple', ['Fulton St','Union Sq','Grand Central','Lex Av/59 St','86 St']),
+    ('red', ['Fulton St','Jay St','Atlantic Av-Barclays','Prospect Park','Coney Island']),
+    ('orange', ['Union Sq','Atlantic Av-Barclays','Bay Ridge','Coney Island']),
+    ('blue', ['Union Sq','Williamsburg','Bushwick','Broadway Jct']),
+    ('yellow', ['Atlantic Av-Barclays','Crown Hts','Broadway Jct']),
+    ('red', ['Grand Central','Court Sq','Jackson Hts']),
+    ('yellow', ['Lex Av/59 St','Astoria','Jackson Hts']),
+    ('blue', ['Jackson Hts','Broadway Jct']),
+    ('green', ['Prospect Park','Crown Hts']),
+    ('orange', ['125 St','86 St']),
+    ('red', ['Penn Station','Union Sq']),
+    ('gray', ['World Trade Center','Fulton St']), ('gray', ['Canal St','Union Sq']), ('gray', ['Times Sq','Grand Central']),
+    ('gray', ['Columbus Circle','Lex Av/59 St']), ('gray', ['96 St','86 St']),
+    ('yellow', ['Penn Station','Grand Central']), ('blue', ['Times Sq','Lex Av/59 St']), ('green', ['Lex Av/59 St','Court Sq']),
+    ('purple', ['Court Sq','Astoria']), ('green', ['Union Sq','Jay St']), ('orange', ['Court Sq','Bushwick']),
+    ('purple', ['Bushwick','Crown Hts']), ('yellow', ['Prospect Park','Bay Ridge']), ('blue', ['Crown Hts','Coney Island']),
+    ('red', ['86 St','Astoria']), ('blue', ['Canal St','Fulton St']),
+    ('gray', ['Court Sq','Williamsburg','Atlantic Av-Barclays']),
+  ],
+  hubs=None,
+)
+
+# ---- C: Ring Line: a clean diagram (straight and 45-degree lines on a grid), 28 stops, with a
+# ring through the outer boroughs so there's always a second way around.
+G = 125
+def p(cx, cy): return (80 + cx * G, 60 + cy * G)
+OPTIONS['c'] = dict(
+  title='Subway: Ring Line', short='Ring Line', unit=62.0,
+  desc='28 big stations on a clean diagram with a ring line',
+  stops={
+    'World Trade Center': p(0,2), 'Canal St': p(1,2), 'Union Sq': p(2,2), 'Penn Station': p(3,1), 'Times Sq': p(4,1),
+    'Columbus Circle': p(5,1), '125 St': p(7,1), '168 St': p(8,0), 'Fulton St': p(0.5,3), 'Grand Central': p(4,2),
+    'Lex Av/59 St': p(5,2), '86 St': p(6,2), 'Yankee Stadium': p(7,0), 'Fordham': p(9,0), 'Pelham Bay': p(9,2.5),
+    'Court Sq': p(4.5,3), 'Astoria': p(6,3), 'Jackson Hts': p(7,4), 'Flushing': p(8.6,4), 'Jamaica': p(8,5.2),
+    'Jay St': p(1,4), 'Atlantic Av-Barclays': p(2,4.5), 'Williamsburg': p(3,3.5), 'Broadway Jct': p(5,5),
+    'Prospect Park': p(2.5,5.5), 'Bay Ridge': p(0.2,5.5), 'Coney Island': p(1.5,6.5), 'Canarsie': p(4.5,6.3),
+  },
+  lines=[
+    ('orange', ['World Trade Center','Canal St','Union Sq','Penn Station','Times Sq','Columbus Circle','125 St','168 St']),
+    ('blue', ['Fulton St','Canal St']),
+    ('blue', ['Times Sq','Grand Central','Lex Av/59 St','86 St','125 St']),
+    ('red', ['Fulton St','Jay St','Atlantic Av-Barclays','Prospect Park','Coney Island']),
+    ('purple', ['Canal St','Jay St']), ('purple', ['Bay Ridge','Atlantic Av-Barclays']),
+    ('yellow', ['Union Sq','Williamsburg','Broadway Jct','Canarsie']),
+    ('green', ['Grand Central','Court Sq','Jackson Hts','Flushing']),
+    ('red', ['Lex Av/59 St','Astoria']),
+    # The ring: Coney Island round to Pelham Bay through Brooklyn, Queens and the Bronx.
+    ('purple', ['Coney Island','Canarsie','Jamaica','Flushing']),
+    ('yellow', ['Flushing','Pelham Bay','Fordham','168 St','Yankee Stadium','125 St']),
+    ('yellow', ['Bay Ridge','Coney Island']),
+    ('orange', ['Astoria','Jackson Hts','Jamaica']),
+    ('blue', ['86 St','Pelham Bay']),
+    ('orange', ['Prospect Park','Broadway Jct']),
+    ('gray', ['World Trade Center','Fulton St']), ('gray', ['Penn Station','Grand Central']),
+    ('green', ['Union Sq','Jay St']), ('red', ['Columbus Circle','86 St']), ('yellow', ['Court Sq','Astoria']),
+    ('purple', ['Astoria','Pelham Bay']), ('blue', ['Atlantic Av-Barclays','Broadway Jct']), ('green', ['Prospect Park','Canarsie']),
+    ('red', ['Broadway Jct','Jamaica']), ('gray', ['World Trade Center','Bay Ridge']),
+    ('gray', ['Columbus Circle','Lex Av/59 St']), ('gray', ['Court Sq','Williamsburg','Atlantic Av-Barclays']),
+  ],
+  hubs=None,
+)
