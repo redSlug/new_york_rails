@@ -6,7 +6,6 @@ const MAX_BOTS := 4
 const NAME_LENGTH := 12
 const SIDE_W := 116.0  # width of the right-hand button column on phones
 const DARK_TEXT := ["yellow", "white"]
-const LOGO := preload("res://assets/logo.png")  # subway-sign logo on the start screen
 
 var g: GameState
 var map_view: MapView
@@ -32,7 +31,7 @@ var setup_style := 0  # index into ClaimArt.STYLES
 var setup_name := ""  # the human's name; empty plays as "You"
 var setup_bots := 1
 var setup_bot_level := Bot.REGULAR
-var setup_board := MapData.SUBWAY
+var setup_board := MapData.NYC
 var setup_route_preview: GameState
 var compact := false  # phone-sized window: the map fills the screen, controls float at the edges
 var tray_shift := Vector2.ZERO  # how far the player has dragged the tray from its home spot
@@ -614,13 +613,14 @@ func _build_setting_card(heading: String, current: String, options: Array, on_se
 	lbl.add_theme_font_size_override("font_size", 14 if compact else 16)
 	head.add_child(lbl)
 
-	var prev := Button.new()
-	prev.text = "▶ Preview"
-	prev.custom_minimum_size = Vector2(92, 28 if compact else 32)
-	prev.add_theme_font_size_override("font_size", 12 if compact else 13)
-	prev.disabled = current == "off"
-	prev.pressed.connect(on_preview)
-	head.add_child(prev)
+	if on_preview.is_valid():  # a setting you see at once, like the look, has nothing to preview
+		var prev := Button.new()
+		prev.text = "▶ Preview"
+		prev.custom_minimum_size = Vector2(92, 28 if compact else 32)
+		prev.add_theme_font_size_override("font_size", 12 if compact else 13)
+		prev.disabled = current == "off"
+		prev.pressed.connect(on_preview)
+		head.add_child(prev)
 	inner.add_child(head)
 
 	var row := GridContainer.new()
@@ -670,6 +670,16 @@ func _show_settings() -> void:
 			_show_settings(),
 		func() -> void:
 			celebration_fx.preview_victory(HighScore.win_celebration(), _human_color())
+	))
+
+	box.add_child(_build_setting_card(
+		"New-game screen look",
+		HighScore.look(),
+		[["dark", "☾ Dark"], ["light", "☀ Light"]],
+		func(val: String) -> void:
+			HighScore.set_look(val)
+			_show_settings(),
+		Callable()
 	))
 
 	var nav := GridContainer.new()
@@ -846,44 +856,111 @@ func _narrow_setup() -> bool:
 func _build_setup() -> void:
 	var box := _open_overlay(true)
 	dialog_rebuild = _build_setup
-	box.custom_minimum_size = Vector2(0 if compact else 640.0, 0)  # on a phone the content decides, so nothing gets clipped
-	var title := TextureRect.new()  # the subway-sign logo, drawn at 2x so it stays sharp
-	title.texture = LOGO
-	title.tooltip_text = "New York Rails"
-	title.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	title.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	title.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # shown well below its 840 px, so smooth the shrink
-	title.custom_minimum_size = Vector2(0, 64 if compact else 110)
-	box.add_child(title)
-	var best_label := _section("")
-	best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(best_label)
-	if not compact:
-		box.add_child(Control.new())  # a little air under the title
-	box.add_child(_section("Board"))
-	var board_row := HBoxContainer.new()
-	box.add_child(board_row)
-	var board_description := _section("")
-	board_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(board_description)
+	var light := HighScore.look() == "light"
+	var p: Dictionary = LOOKS["light" if light else "dark"]
+	# The page itself: its own colors, the glow and the fading subway lines behind everything.
+	var margin := box.get_parent() as MarginContainer
+	var panel := margin.get_parent() as PanelContainer
+	var frame := _panel_style(p.bg)
+	frame.set_content_margin_all(0)
+	frame.set_border_width_all(2)
+	frame.border_color = p.frame
+	panel.add_theme_stylebox_override("panel", frame)
+	panel.theme = _look_theme(p)
+	var pad := 14 if compact else 26
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, pad)
+	var logo_height := 40.0 if compact else 60.0
+	var backdrop := SetupBackdrop.new()
+	backdrop.light = light
+	backdrop.logo_center = Vector2(pad + logo_height * 0.5, pad + logo_height * 0.5)
+	backdrop.lines_from = pad + logo_height * 2.9 + 8.0
+	panel.add_child(backdrop)
+	panel.move_child(backdrop, 0)
+	box.custom_minimum_size = Vector2(0 if compact else 700.0, 0)  # on a phone the content decides, so nothing gets clipped
+	box.add_theme_constant_override("separation", 10 if compact else 18)
 
-	var columns: BoxContainer = VBoxContainer.new() if _narrow_setup() else HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 14 if compact else 24)
+	# Top bar: the logo on the left; light or dark and the scores on the right.
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	box.add_child(top)
+	var logo := RailsLogo.new(logo_height)
+	logo.text_color = p.text
+	top.add_child(logo)
+	var top_gap := Control.new()
+	top_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(top_gap)
+	var small_size := Vector2(38, 38) if compact else Vector2(46, 46)
+	var look_button := Button.new()
+	look_button.text = "☀" if not light else "☾"  # shows the look you'd switch to
+	look_button.tooltip_text = "Light mode" if not light else "Dark mode"
+	look_button.custom_minimum_size = small_size
+	look_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	look_button.add_theme_font_size_override("font_size", 18 if compact else 22)
+	look_button.pressed.connect(func() -> void:
+		HighScore.set_look("dark" if light else "light")
+		_build_setup())
+	top.add_child(look_button)
+	var scores := Button.new()
+	scores.tooltip_text = "Leaderboard"
+	scores.custom_minimum_size = Vector2(0, small_size.y)
+	scores.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if compact:
+		scores.add_theme_font_size_override("font_size", 14)
+	scores.pressed.connect(_show_leaderboard)
+	top.add_child(scores)
+	if _can_quit():
+		var exit_button := Button.new()
+		exit_button.text = "Quit"
+		exit_button.custom_minimum_size = Vector2(0, small_size.y)
+		exit_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		exit_button.pressed.connect(_quit_app)
+		top.add_child(exit_button)
+
+	var narrow := _narrow_setup()
+	var columns: BoxContainer = VBoxContainer.new() if narrow else HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 14 if compact else 28)
 	box.add_child(columns)
 	var left := VBoxContainer.new()
 	var right := VBoxContainer.new()
-	for column in [left, right]:
-		column.add_theme_constant_override("separation", 6 if compact else 10)
-		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		columns.add_child(column)
-	left.add_child(_section("Your name"))
+	left.add_theme_constant_override("separation", 6 if compact else 10)
+	right.add_theme_constant_override("separation", 10 if compact else 14)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 1.25
+	columns.add_child(left)
+	columns.add_child(right)
+
+	# Board: one dropdown, starting on the map the game always had.
+	left.add_child(_section("Board"))
+	var board_description := _section("")
+	board_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var hooks := {}  # lambdas copy plain locals when made, so the ones filled in later live here
+	left.add_child(_board_picker(setup_board, func(board_id: String) -> void:
+		if setup_board != board_id:
+			setup_board = board_id
+			setup_route_preview = null
+			hooks.refresh_board.call()))
+	left.add_child(board_description)
+
+	# You: your color (tap it to pick another; the bots take the rest) and your name.
+	left.add_child(_section("You"))
+	var you_row := HBoxContainer.new()
+	you_row.add_theme_constant_override("separation", 8)
+	left.add_child(you_row)
+	var field_height := 38 if compact else 44
+	var swatch := Button.new()
+	swatch.tooltip_text = "Your color"
+	swatch.custom_minimum_size = Vector2(field_height, field_height)
+	you_row.add_child(swatch)
 	setup_name = setup_name if setup_name != "" else HighScore.saved_name()
 	if compact and OS.has_feature("web"):
 		# Open the browser prompt on release so a swipe can begin over the name.
 		var name_button := Button.new()
 		name_button.text = setup_name if not setup_name.is_empty() else "You"
 		name_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		name_button.custom_minimum_size.y = 32
+		name_button.custom_minimum_size.y = field_height
+		name_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_button.pressed.connect(func() -> void:
 			var js := "prompt('Your name', %s)" % JSON.stringify(setup_name)
 			var answer = JavaScriptBridge.eval(js)
@@ -893,130 +970,164 @@ func _build_setup() -> void:
 			if answer is String:
 				setup_name = (answer as String).strip_edges().substr(0, NAME_LENGTH)
 				name_button.text = setup_name if not setup_name.is_empty() else "You")
-		left.add_child(name_button)
+		you_row.add_child(name_button)
 	else:
 		var name_edit := LineEdit.new()
-		name_edit.placeholder_text = "You"
+		name_edit.placeholder_text = "Your name"
 		name_edit.max_length = NAME_LENGTH
 		name_edit.text = setup_name
+		name_edit.custom_minimum_size.y = field_height
+		name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_edit.text_changed.connect(func(t: String) -> void: setup_name = t.strip_edges())
-		left.add_child(name_edit)
-	var color_heading := _section("Your color")
-	left.add_child(color_heading)
-	var color_row := HBoxContainer.new()
-	color_row.add_theme_constant_override("separation", 6 if compact else 10)
-	var swatches: Array[Button] = []
-	for c in MapView.PLAYER_COLORS.size():
-		var b := Button.new()
-		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(42, 32) if compact else Vector2(64, 44)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-			var sb := _box(MapView.PLAYER_COLORS[c])
-			if state.contains("pressed"):
-				sb.set_border_width_all(5)
-				sb.border_color = Color.WHITE
-			b.add_theme_stylebox_override(state, sb)
-		b.pressed.connect(func():
-			setup_color = c
-			for k in swatches.size():
-				swatches[k].button_pressed = k == c)
-		swatches.append(b)
-		color_row.add_child(b)
-	swatches[setup_color].button_pressed = true
+		you_row.add_child(name_edit)
+	var color_row := HBoxContainer.new()  # the picker, open only while choosing
+	color_row.add_theme_constant_override("separation", 6 if compact else 8)
+	color_row.visible = false
 	left.add_child(color_row)
 
+	# Bots: how many, each in the color it will play. Hold a bot to change how good they are.
+	left.add_child(_section("Bots"))
+	var bots_row := HBoxContainer.new()
+	bots_row.add_theme_constant_override("separation", 6)
+	left.add_child(bots_row)
+	var minus := Button.new()
+	minus.text = "−"
+	minus.tooltip_text = "One bot fewer"
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 6)
+	var plus := Button.new()
+	plus.text = "+"
+	plus.tooltip_text = "One more bot"
+	for b in [minus, plus]:
+		b.custom_minimum_size = Vector2(field_height, field_height)
+		b.add_theme_font_size_override("font_size", 20 if compact else 24)
+	bots_row.add_child(minus)
+	bots_row.add_child(chips)
+	bots_row.add_child(plus)
+	var level_note := _section("")
+	left.add_child(level_note)
 
-	left.add_child(_section("How many bots?"))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6 if compact else 10)
-	var bot_group := ButtonGroup.new()
-	var selected_bot_style := _box(Color("455c72"))
-	selected_bot_style.set_border_width_all(2)
-	selected_bot_style.border_color = Color("ffd400")
-	for n in range(1, MAX_BOTS + 1):
+	hooks.refresh_bots = func() -> void:
+		for old in chips.get_children():
+			chips.remove_child(old)
+			old.queue_free()
+		var bot_colors: Array = []  # the order _start_game hands them out
+		for c in MapView.PLAYER_COLORS.size():
+			if c != setup_color:
+				bot_colors.append(MapView.PLAYER_COLORS[c])
+		var strength := Bot.LEVELS.find(setup_bot_level) + 1
+		for i in setup_bots:
+			var chip := Button.new()
+			var col: Color = bot_colors[i]
+			chip.text = "●".repeat(strength) + "○".repeat(Bot.LEVELS.size() - strength)
+			chip.tooltip_text = "Hold to change how good the bots are"
+			chip.custom_minimum_size = Vector2(50 if compact else 62, field_height)
+			chip.add_theme_font_size_override("font_size", 10 if compact else 12)
+			for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+				chip.add_theme_stylebox_override(state, _box(col.lightened(0.12) if state.contains("hover") else col))
+			var ink := Color("1b2430") if col.get_luminance() > 0.5 else Color.WHITE
+			for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+				chip.add_theme_color_override(key, ink)
+			if dialog_scroll != null:
+				chip.mouse_filter = Control.MOUSE_FILTER_PASS
+			_on_long_press(chip, func() -> void:
+				level_note.text = "Hold a bot to make the bots easier or harder.",
+				func() -> void:
+					setup_bot_level = Bot.LEVELS[(Bot.LEVELS.find(setup_bot_level) + 1) % Bot.LEVELS.size()]
+					HighScore.save_bot_level(setup_bot_level)
+					hooks.refresh_bots.call())
+			chips.add_child(chip)
+		minus.disabled = setup_bots <= 1
+		plus.disabled = setup_bots >= MAX_BOTS
+		level_note.text = "%s bots" % Bot.LEVEL_NAMES[setup_bot_level]
+	hooks.refresh_bots.call()
+	minus.pressed.connect(func() -> void:
+		if setup_bots > 1:
+			setup_bots -= 1
+			HighScore.save_bots(setup_bots)
+			hooks.refresh_bots.call())
+	plus.pressed.connect(func() -> void:
+		if setup_bots < MAX_BOTS:
+			setup_bots += 1
+			HighScore.save_bots(setup_bots)
+			hooks.refresh_bots.call())
+
+	var refresh_color := func() -> void:
+		var sb := _box(MapView.PLAYER_COLORS[setup_color])
+		sb.set_border_width_all(3)
+		sb.border_color = p.sel_border
+		for state in ["normal", "hover", "pressed", "focus"]:
+			swatch.add_theme_stylebox_override(state, sb)
+	refresh_color.call()
+	swatch.pressed.connect(func() -> void: color_row.visible = not color_row.visible)
+	for c in MapView.PLAYER_COLORS.size():
 		var b := Button.new()
-		b.text = "%d" % n
-		b.toggle_mode = true
-		b.button_group = bot_group
-		b.button_pressed = n == setup_bots
-		b.custom_minimum_size = Vector2(42, 36) if compact else Vector2(60, 48)
+		b.custom_minimum_size = Vector2(40 if compact else 52, 34 if compact else 40)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 18 if compact else 24)
-		b.add_theme_stylebox_override("pressed", selected_bot_style)
-		b.add_theme_stylebox_override("hover_pressed", selected_bot_style)
+		var sb := _box(MapView.PLAYER_COLORS[c])
+		if c == setup_color:
+			sb.set_border_width_all(4)
+			sb.border_color = p.sel_border
+		for state in ["normal", "hover", "pressed", "focus"]:
+			b.add_theme_stylebox_override(state, sb)
 		b.pressed.connect(func() -> void:
-			if n != setup_bots:
-				setup_bots = n
-				HighScore.save_bots(n))
-		row.add_child(b)
-	left.add_child(row)
+			setup_color = c
+			_build_setup())
+		color_row.add_child(b)
 
-	left.add_child(_section("How good are the bots?"))
-	var level_row := HBoxContainer.new()
-	level_row.add_theme_constant_override("separation", 6 if compact else 10)
-	var level_group := ButtonGroup.new()
-	var level_tips := {
-		Bot.EASY: "Easy: keeps few tickets and makes loose moves.",
-		Bot.REGULAR: "Regular: the bots as they have always played.",
-		Bot.MEDIUM: "Medium: keeps only the tickets it can finish, with the odd loose move.",
-		Bot.HARD: "Hard: plans every ticket together, counts the turns left and blocks your track.",
-	}
-	for level in Bot.LEVELS:
-		var b := Button.new()
-		b.text = Bot.LEVEL_NAMES[level]
-		b.tooltip_text = level_tips[level]
+	# Tickets: random, or the best pair of several deals. Another pair comes from the corner button,
+	# far from Random, so a quick second tap can't throw the pair away.
+	var card := PanelContainer.new()
+	var card_style := _panel_style(p.card)
+	card_style.set_border_width_all(1)
+	card_style.border_color = p.line
+	card_style.set_content_margin_all(10 if compact else 14)
+	card.add_theme_stylebox_override("panel", card_style)
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
+	right.add_child(card)
+	var card_box := VBoxContainer.new()
+	card_box.add_theme_constant_override("separation", 8)
+	card.add_child(card_box)
+	var head := HBoxContainer.new()
+	card_box.add_child(head)
+	var head_label := _section("Your first tickets")
+	head_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(head_label)
+	var again := Button.new()
+	again.text = "↻"
+	again.tooltip_text = "Another best pair"
+	again.custom_minimum_size = Vector2(36, 32) if compact else Vector2(42, 36)
+	again.add_theme_font_size_override("font_size", 18 if compact else 20)
+	head.add_child(again)
+	var seg := HBoxContainer.new()
+	seg.add_theme_constant_override("separation", 6)
+	card_box.add_child(seg)
+	var ticket_group := ButtonGroup.new()
+	var random_button := Button.new()
+	random_button.text = "Random"
+	random_button.tooltip_text = "Get your tickets at random when the game starts."
+	var best_button := Button.new()
+	best_button.text = "Best pair"
+	best_button.tooltip_text = "Try several random ticket deals and preview a pair that builds well together."
+	for b in [random_button, best_button]:
 		b.toggle_mode = true
-		b.button_group = level_group
-		b.button_pressed = level == setup_bot_level
-		b.custom_minimum_size = Vector2(0, 36) if compact else Vector2(0, 48)
+		b.button_group = ticket_group
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 13 if compact else 18)
-		b.add_theme_stylebox_override("pressed", selected_bot_style)
-		b.add_theme_stylebox_override("hover_pressed", selected_bot_style)
-		b.pressed.connect(func() -> void:
-			if level != setup_bot_level:
-				setup_bot_level = level
-				HighScore.save_bot_level(level))
-		level_row.add_child(b)
-	left.add_child(level_row)
-
-	right.add_theme_constant_override("separation", 16 if compact else 20)
-	var route_options := VBoxContainer.new()
-	route_options.add_theme_constant_override("separation", 6 if compact else 10)
-	right.add_child(route_options)
-	var generate := Button.new()
-	generate.custom_minimum_size.y = 44 if compact else 48
-	generate.tooltip_text = "Try several random ticket deals and preview a pair that builds well together."
-	for state in ["normal", "hover", "pressed"]:
-		var style := _box(Color("405971") if state == "hover" else Color("31465b"))
-		style.border_color = Color("839ab5")
-		style.content_margin_left = 8 if compact else 12
-		style.content_margin_right = style.content_margin_left
-		generate.add_theme_stylebox_override(state, style)
-	if compact:
-		generate.add_theme_font_size_override("font_size", 13)
-	route_options.add_child(generate)
-	var preview_panel := PanelContainer.new()
-	preview_panel.mouse_filter = Control.MOUSE_FILTER_PASS
-	var preview_style := _panel_style(Color("101923"))
-	preview_style.set_content_margin_all(8)
-	preview_panel.add_theme_stylebox_override("panel", preview_style)
-	var preview_text := _section("")
+		b.custom_minimum_size.y = 36 if compact else 40
+		if compact:
+			b.add_theme_font_size_override("font_size", 14)
+		seg.add_child(b)
+	var preview_text := Label.new()
 	preview_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	preview_panel.add_child(preview_text)
-	route_options.add_child(preview_panel)
-	var clear := Button.new()
-	clear.text = "Use random tickets"
-	clear.custom_minimum_size.y = 36
 	if compact:
-		clear.add_theme_font_size_override("font_size", 13)
-	route_options.add_child(clear)
+		preview_text.add_theme_font_size_override("font_size", 13)
+	card_box.add_child(preview_text)
 	var refresh_preview := func() -> void:
 		var has_offer := setup_route_preview != null
-		generate.text = "Generate another offer" if has_offer else "Generate best routes for me"
-		preview_panel.visible = has_offer
-		clear.visible = has_offer
+		random_button.set_pressed_no_signal(not has_offer)
+		best_button.set_pressed_no_signal(has_offer)
+		again.disabled = not has_offer
+		again.modulate.a = 1.0 if has_offer else 0.0
 		if has_offer:
 			var first: Dictionary = setup_route_preview.pending_tickets[0]
 			var second: Dictionary = setup_route_preview.pending_tickets[1]
@@ -1024,31 +1135,34 @@ func _build_setup() -> void:
 			preview_text.text = "%s → %s\n%s → %s" % [first.a, first.b, second.a, second.b]
 			if shared > 0:
 				preview_text.text += "\nShares %d train %s" % [shared, "space" if shared == 1 else "spaces"]
-	generate.pressed.connect(func() -> void:
+		else:
+			preview_text.text = "Dealt at random when the game starts."
+	var deal_best := func() -> void:
 		# The ticket draw is seeded before the starting cards are dealt to the players.
 		setup_route_preview = GameState.new(["You", "Bot"], randi(), true, setup_board)
-		refresh_preview.call())
-	clear.pressed.connect(func() -> void:
-		setup_route_preview = null
 		refresh_preview.call()
-		generate.grab_focus())
-	var refresh_board := func() -> void:
+	best_button.pressed.connect(func() -> void:
+		if setup_route_preview == null:
+			deal_best.call())
+	again.pressed.connect(deal_best)
+	random_button.pressed.connect(func() -> void:
+		setup_route_preview = null
+		refresh_preview.call())
+	hooks.refresh_board = func() -> void:
 		board_description.text = MapData.BOARDS[setup_board].description
 		var best := HighScore.best(setup_board)
-		best_label.visible = not best.is_empty()
-		if not best.is_empty():
-			best_label.text = "Best score: %d  (against %d bot%s)" % [best.score, best.bots, "" if best.bots == 1 else "s"]
+		scores.text = "★ Scores" if best.is_empty() else "★ Best %d" % best.score
+		if g == null and map_view != null:  # nothing played yet: the map behind shows the board you picked
+			map_view.board = MapData.BOARDS[setup_board]
+			map_view._layout_key.clear()
+			map_view.reset_view()
 		refresh_preview.call()
-	_add_board_buttons(board_row, setup_board, func(board_id: String) -> void:
-		if setup_board != board_id:
-			setup_board = board_id
-			setup_route_preview = null
-			refresh_board.call())
-	refresh_board.call()
+	hooks.refresh_board.call()
 
 	var start := Button.new()
 	start.text = "Play against bots"
-	start.custom_minimum_size.y = 44 if compact else 48
+	start.custom_minimum_size.y = 48 if compact else 56
+	start.add_theme_font_size_override("font_size", 17 if compact else 20)
 	_tint_button(start, Color("ffd400"))
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		start.add_theme_color_override(state, Color("1b2430"))
@@ -1059,25 +1173,88 @@ func _build_setup() -> void:
 		invite.text = "Invite a friend"
 		invite.tooltip_text = "Play this board against a friend in their own browser: send them a link."
 		invite.custom_minimum_size.y = 44 if compact else 48
+		for state in ["normal", "hover", "pressed"]:
+			var style := _box(p.button_hover if state == "hover" else p.button)
+			style.border_color = p.button_border
+			invite.add_theme_stylebox_override(state, style)
 		invite.pressed.connect(_host_friend_game)
 		right.add_child(invite)
-
-	var actions := HBoxContainer.new()
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	actions.add_theme_constant_override("separation", 12)
-	box.add_child(actions)
-	var board_button := Button.new()
-	board_button.text = "Leaderboard"
-	board_button.custom_minimum_size = Vector2(0 if compact else 180, 40 if not compact else 0)
-	board_button.pressed.connect(_show_leaderboard)
-	actions.add_child(board_button)
-	if _can_quit():
-		var exit_button := Button.new()
-		exit_button.text = "Quit"
-		exit_button.custom_minimum_size = Vector2(0 if compact else 180, 40 if not compact else 0)
-		exit_button.pressed.connect(_quit_app)
-		actions.add_child(exit_button)
 	_allow_dialog_swipe(box)
+
+
+# The colors of the new-game screen, dark (the original) and light.
+const LOOKS := {
+	"dark": {"bg": Color("1b2430"), "card": Color("101923"), "field": Color("243243"), "field_hover": Color("2d3e52"),
+		"line": Color("455c72"), "sel": Color("455c72"), "sel_border": Color("ffd400"), "text": Color.WHITE,
+		"button": Color("31465b"), "button_hover": Color("405971"), "button_border": Color("839ab5"), "frame": Color(1, 1, 1, 0.18)},
+	"light": {"bg": Color("f3f0e8"), "card": Color("ffffff"), "field": Color("e6e1d5"), "field_hover": Color("ddd7c9"),
+		"line": Color("c9c1b0"), "sel": Color("ffffff"), "sel_border": Color("1b2430"), "text": Color("1b2430"),
+		"button": Color("ffffff"), "button_hover": Color("f7f3ea"), "button_border": Color("8a8170"), "frame": Color(0, 0, 0, 0.18)},
+}
+
+
+func _flat(bg: Color, border: Color, width: int) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(8)
+	sb.set_border_width_all(width)
+	sb.border_color = border
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	return sb
+
+
+# Buttons, fields, the dropdown and its list in one look's colors; set on the new-game panel.
+func _look_theme(p: Dictionary) -> Theme:
+	var t := Theme.new()
+	t.set_color("font_color", "Label", p.text)
+	for type in ["Button", "OptionButton"]:
+		t.set_stylebox("normal", type, _flat(p.field, p.line, 1))
+		t.set_stylebox("hover", type, _flat(p.field_hover, p.line, 1))
+		t.set_stylebox("pressed", type, _flat(p.sel, p.sel_border, 2))
+		t.set_stylebox("hover_pressed", type, _flat(p.sel, p.sel_border, 2))
+		t.set_stylebox("focus", type, _flat(Color(0, 0, 0, 0), Color(p.sel_border, 0.6), 1))
+		var off := _flat(p.field, p.line, 1)
+		off.bg_color.a = 0.45
+		t.set_stylebox("disabled", type, off)
+		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+			t.set_color(key, type, p.text)
+		t.set_color("font_disabled_color", type, Color(p.text, 0.35))
+	t.set_stylebox("normal", "LineEdit", _flat(p.field, p.line, 1))
+	t.set_stylebox("focus", "LineEdit", _flat(Color(0, 0, 0, 0), p.sel_border, 2))
+	t.set_color("font_color", "LineEdit", p.text)
+	t.set_color("font_placeholder_color", "LineEdit", Color(p.text, 0.5))
+	t.set_color("caret_color", "LineEdit", p.text)
+	t.set_stylebox("panel", "PopupMenu", _flat(p.card, p.line, 1))
+	t.set_stylebox("hover", "PopupMenu", _flat(p.field, p.field, 0))
+	for key in ["font_color", "font_hover_color"]:
+		t.set_color(key, "PopupMenu", p.text)
+	return t
+
+
+# Tap: on_tap. Keep a finger or the mouse down half a second: on_hold. Moving off cancels both,
+# so a swipe that starts on it still scrolls.
+func _on_long_press(c: Control, on_tap: Callable, on_hold: Callable) -> void:
+	var state := {"down": false, "start": Vector2.ZERO, "id": 0}
+	c.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			if ev.pressed:
+				state.down = true
+				state.start = ev.position
+				state.id += 1
+				var mine: int = state.id
+				get_tree().create_timer(0.5).timeout.connect(func() -> void:
+					if state.down and state.id == mine and is_instance_valid(c):
+						state.down = false
+						on_hold.call())
+			elif state.down:
+				state.down = false
+				if ev.position.distance_to(state.start) < 10.0:
+					on_tap.call()
+		elif ev is InputEventMouseMotion and state.down and ev.position.distance_to(state.start) > 10.0:
+			state.down = false)
 
 
 func _allow_dialog_swipe(box: VBoxContainer) -> void:
@@ -1087,48 +1264,26 @@ func _allow_dialog_swipe(box: VBoxContainer) -> void:
 			button.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
-# The subway map, then a Classic maps button that opens the older boards in the same row.
-func _add_board_buttons(row: HBoxContainer, selected: String, on_selected: Callable) -> void:
-	for old in row.get_children():
-		row.remove_child(old)
-		old.queue_free()
-	row.add_theme_constant_override("separation", 6 if compact else 10)
-	var group := ButtonGroup.new()
-	var selected_style := _box(Color("455c72"))
-	selected_style.border_color = Color("ffd400")
-	var show_classic: bool = row.get_meta("show_classic", false) or MapData.BOARDS[selected].get("classic", false)
+# Every board in one dropdown, the original New York City board first.
+func _board_picker(selected: String, on_selected: Callable) -> OptionButton:
+	var pick := OptionButton.new()
+	pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pick.custom_minimum_size.y = 38 if compact else 44
+	if compact:
+		pick.add_theme_font_size_override("font_size", 14)
+	var ids: Array = [MapData.NYC]
 	for board_id: String in MapData.BOARDS:
-		if MapData.BOARDS[board_id].get("classic", false) and not show_classic:
-			continue
-		var button := Button.new()
-		var board: Dictionary = MapData.BOARDS[board_id]
-		button.text = board.get("short_title", board.title)
-		button.toggle_mode = true
-		button.button_group = group
-		button.button_pressed = board_id == selected
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size.y = 38 if compact else 44
-		if compact:
-			button.add_theme_font_size_override("font_size", 13)
-		button.add_theme_stylebox_override("pressed", selected_style)
-		button.add_theme_stylebox_override("hover_pressed", selected_style)
-		button.pressed.connect(on_selected.bind(board_id))
-		row.add_child(button)
-	if not show_classic:
-		var classic := Button.new()
-		classic.text = "Classic maps ▸"
-		classic.tooltip_text = "New York City, Manhattan, New York State and Brooklyn"
-		classic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		classic.custom_minimum_size.y = 38 if compact else 44
-		if compact:
-			classic.add_theme_font_size_override("font_size", 13)
-		classic.pressed.connect(func() -> void:
-			row.set_meta("show_classic", true)
-			_add_board_buttons(row, selected, on_selected))
-		row.add_child(classic)
+		if board_id != MapData.NYC:
+			ids.append(board_id)
+	for i in ids.size():
+		pick.add_item(MapData.BOARDS[ids[i]].title, i)
+		pick.set_item_metadata(i, ids[i])
+		if ids[i] == selected:
+			pick.select(i)
+	pick.item_selected.connect(func(i: int) -> void: on_selected.call(pick.get_item_metadata(i)))
 	if dialog_scroll != null:
-		for button in row.get_children():
-			button.mouse_filter = Control.MOUSE_FILTER_PASS
+		pick.mouse_filter = Control.MOUSE_FILTER_PASS
+	return pick
 
 
 # Mid-game, a stray click shouldn't throw the game away, so ask first.
@@ -2481,10 +2636,12 @@ func _show_leaderboard(in_game := false, on_back := Callable(), board_id := "") 
 	title.add_theme_font_size_override("font_size", 24)
 	box.add_child(title)
 	var board_row := HBoxContainer.new()
+	board_row.add_theme_constant_override("separation", 10)
 	box.add_child(board_row)
-	_add_board_buttons(board_row, board_id, func(selected: String) -> void:
+	board_row.add_child(_section("Board"))
+	board_row.add_child(_board_picker(board_id, func(selected: String) -> void:
 		if selected != board_id:
-			_show_leaderboard(in_game, on_back, selected))
+			_show_leaderboard(in_game, on_back, selected)))
 	var board := HighScore.top(0, board_id)
 	if board.is_empty():
 		box.add_child(_section("No finished games yet."))

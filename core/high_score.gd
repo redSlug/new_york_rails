@@ -24,6 +24,18 @@ static func route_celebration() -> String:
 	return val if ROUTE_EFFECTS.has(val) else "confetti"
 
 
+## The start screen's look: "dark" (the original) or "light".
+static func look() -> String:
+	var val := str(_load().get_value("settings", "look", "dark"))
+	return val if val in ["dark", "light"] else "dark"
+
+
+static func set_look(val: String) -> void:
+	var cfg := _load()
+	cfg.set_value("settings", "look", val if val in ["dark", "light"] else "dark")
+	cfg.save(path)
+
+
 static func set_route_celebration(style: String) -> void:
 	var cfg := _load()
 	cfg.set_value("settings", "route_celebration", style if ROUTE_EFFECTS.has(style) else "confetti")

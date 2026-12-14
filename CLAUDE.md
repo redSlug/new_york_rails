@@ -14,13 +14,13 @@ A train-route-building board game set in New York City neighborhoods. You play a
 ## Layout
 
 - `core/map_data.gd`: neighborhoods on a subway-map-style schematic grid, and tickets. Routes are generated so they never cross or overlap; tests enforce it.
-- `core/subway_board.gd`: the NYC Subway board, the default. Generated from the MTA's free GTFS schedule by `tools/subway/build_subway_board.py` (see its docstring); don't edit it by hand. Its routes follow real track through the stations between stops (`path`, `stops`), use six real line colors plus gray (`colors`), and only `major` stops are named until you zoom in. The other four boards are behind the setup screen's "Classic maps" button (`"classic": true`).
+- `core/subway_board.gd`: the NYC Subway board. Generated from the MTA's free GTFS schedule by `tools/subway/build_subway_board.py` (see its docstring); don't edit it by hand. Its routes follow real track through the stations between stops (`path`, `stops`), use six real line colors plus gray (`colors`), and only `major` stops are named until you zoom in. The setup screen picks the board from one "Board" dropdown; the original five-borough New York City board (`MapData.NYC`) is the default and comes first, so players who started on it keep it.
 - `core/game_state.gd`: the rules engine. No UI code.
 - `core/bot.gd`: bot AI and the bot levels (easy, regular, medium, hard). Regular is the original bot and is what a player without a `level` key plays; the others are in `core/bot_levels.gd`. The setup screen's pick is saved as `[player] bot_level`.
 - `tools/compare_bot_levels.gd`: plays the levels against each other headless and prints win rates (`godot --headless --script tools/compare_bot_levels.gd -- --seeds=20`).
 - `core/high_score.gd`: leaderboard and screen time, saved in `user://highscore.cfg` (`ConfigFile`): `[player]` name, `[stats]` total seconds plus a log of `[unix time, seconds]` per game (kept 30 days), `[board]` top 10 per number of bots. Unfinished games are logged too.
 - `core/saved_game.gd`: the game in progress, in `user://savegame.dat`, so it survives the phone dropping the page.
-- `scenes/main.gd`, `scenes/map_view.gd`: the UI.
+- `scenes/main.gd`, `scenes/map_view.gd`: the UI. The new-game screen (`_build_setup`) has a light and a dark look (`LOOKS`, saved as `[settings] look`), drawn over `scenes/setup_backdrop.gd`, with the logo drawn by `scenes/rails_logo.gd` (no box around it). Hold a bot chip there to change the bot level.
 
 ## Phone / web
 
