@@ -1265,7 +1265,7 @@ func _start_game(friend: Dictionary = {}) -> void:
 	var best_opening := setup_route_preview != null
 	var seed_value := setup_route_preview.rng.seed if best_opening else randi()
 	g = GameState.new(names, seed_value, best_opening, setup_board)
-	for i in range(1, g.players.size()):
+	for i in range(2 if with_friend else 1, g.players.size()):  # the bots; online, seat 1 is your friend
 		g.players[i]["level"] = setup_bot_level
 	setup_route_preview = null
 	bot_log = {}
