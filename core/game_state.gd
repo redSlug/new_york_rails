@@ -27,11 +27,17 @@ var draws_this_turn := 0
 var end_remaining := -1
 var turn_count := 0
 var rng := RandomNumberGenerator.new()
+var _routes_at := {}  # stop -> indices of the routes that end there, for path finding
 
 
 func _init(player_names: Array, seed_value: int = 0, best_opening: bool = false, map_id: String = MapData.NYC) -> void:
 	board_id = map_id
 	board = MapData.BOARDS[board_id]
+	for i in board.routes.size():
+		for stop in [board.routes[i].a, board.routes[i].b]:
+			if not _routes_at.has(stop):
+				_routes_at[stop] = []
+			_routes_at[stop].append(i)
 	rng.seed = seed_value
 	var trains := starting_trains(player_names.size())
 	for n in player_names:
@@ -117,7 +123,7 @@ static func from_dict(d: Dictionary) -> GameState:
 
 
 func _build_deck() -> void:
-	for c in MapData.COLORS:
+	for c in MapData.colors_of(board):
 		for i in 12:
 			train_deck.append(c)
 	for i in 14:
@@ -307,7 +313,7 @@ func keep_tickets(indices: Array) -> String:
 func claim_options(route_index: int) -> Array:
 	var out := []
 	var r: Dictionary = board.routes[route_index]
-	var colors: Array = MapData.COLORS if r.color == "gray" else [r.color]
+	var colors: Array = MapData.colors_of(board) if r.color == "gray" else [r.color]
 	for c in colors:
 		if can_claim(route_index, c) == "":
 			out.append(c)
@@ -441,7 +447,7 @@ func _find_path(player_index: int, starts: Array, destinations: Array) -> Dictio
 		if u in destinations:
 			destination = u
 			break
-		for i in board.routes.size():
+		for i: int in _routes_at.get(u, []):
 			var r: Dictionary = board.routes[i]
 			var v := ""
 			if r.a == u:

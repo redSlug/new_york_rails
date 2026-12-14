@@ -9,6 +9,7 @@ const CARD_COLORS := {
 	"red": Color("d32f2f"), "blue": Color("1e88e5"), "green": Color("43a047"),
 	"yellow": Color("fdd835"), "black": Color("37474f"), "white": Color("eceff1"),
 	"gray": Color("9e9e9e"), "wild": Color("7e57c2"),
+	"purple": Color("b933ad"), "orange": Color("ff6319"),  # the subway's 7 and B D F M lines
 }
 const TICKET_COLORS := [
 	Color("ff4081"), Color("00e5ff"), Color("ff6e40"), Color("ffab40"),
@@ -18,12 +19,14 @@ const PAPER := Color("f3f0e8")
 const MAX_ZOOM := 5.0
 const FONT_SIZE := 16
 const REGION_FONT := 34
+const MINOR_LABEL_PX := 1.1  # pixels per map unit before stops outside the board's "major" list get names
+const STATION_LABEL_PX := 2.2  # pixels per map unit before the stations along routes get names
 
-var board: Dictionary = MapData.BOARDS[MapData.NYC]
+var board: Dictionary = MapData.BOARDS[MapData.SUBWAY]
 var g: GameState:
 	set(value):
 		g = value
-		board = g.board if g != null else MapData.BOARDS[MapData.NYC]
+		board = g.board if g != null else MapData.BOARDS[MapData.SUBWAY]
 		_layout_key.clear()
 		hover = -1
 		flash_route = -1
@@ -220,7 +223,7 @@ func _clamp_pan() -> void:
 
 
 func _zoom_at(p: Vector2, factor: float) -> void:
-	var nz := clampf(zoom * factor, 1.0, MAX_ZOOM)
+	var nz := clampf(zoom * factor, 1.0, board.get("max_zoom", MAX_ZOOM))
 	pan = p - (p - pan) * (nz / zoom)
 	zoom = nz
 	_clamp_pan()
@@ -255,7 +258,7 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 	if g != null and claim_style >= 2:  # bullets with a player's initial sit mid-route
 		for i in g.claimed:
 			var segs := _segments(i)
-			var bm: Vector2 = (segs[0][0] + segs[segs.size() - 1][1]) / 2.0
+			var bm := _middle(segs)
 			taken.append(Rect2(bm - Vector2.ONE * 20.0, Vector2.ONE * 40.0))
 	var dots := {}
 	for city in board.cities:
@@ -268,11 +271,13 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 		if not grid.has(cell_key):
 			grid[cell_key] = []
 		grid[cell_key].append(pt)
-	for r in board.routes:
-		var ra: Vector2 = dots[r.a]
-		var rb: Vector2 = dots[r.b]
-		for k in range(0, int(ra.distance_to(rb) / 5.0) + 1):
-			add_point.call(ra.lerp(rb, k * 5.0 / maxf(ra.distance_to(rb), 1.0)))
+	for i in board.routes.size():
+		var line := _route_line(i)
+		for j in line.size() - 1:
+			var ra: Vector2 = line[j]
+			var rb: Vector2 = line[j + 1]
+			for k in range(0, int(ra.distance_to(rb) / 5.0) + 1):
+				add_point.call(ra.lerp(rb, k * 5.0 / maxf(ra.distance_to(rb), 1.0)))
 
 	for k in _all_tickets.size():
 		var t: Dictionary = _all_tickets[k]
@@ -315,12 +320,17 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 
 	var margin := width * 1.3 + 4.0 if claim_style >= 3 else width * 0.7 + 3.0
 	var fs := float(_font_px())
+	var minor_names := _scale().x >= MINOR_LABEL_PX or not board.has("major")
 	for city in board.cities:
 		var c: Vector2 = dots[city]
-		if not screen.grow(-4).has_point(c):
+		if not screen.grow(-4).has_point(c) or not (minor_names or city in board.major):
 			continue
 		var label: String = board.short_names.get(city, city)
 		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px()).x
+		var near := []  # only stops close enough to matter, so busy maps stay quick
+		for other in dots:
+			if dots[other].distance_to(c) < w + 200.0:
+				near.append(other)
 		var spots := [  # label baselines: beside, above/below, then diagonals
 			c + Vector2(radius + 5, fs * 0.35), c + Vector2(-radius - 5 - w, fs * 0.35),
 			c + Vector2(-w / 2.0, -radius - 6), c + Vector2(-w / 2.0, radius + fs + 2),
@@ -338,7 +348,7 @@ func _update_layout(font: Font, radius: float, width: float) -> void:
 		for p in spots:
 			var rect := Rect2(p.x - 3, p.y - _font_px(), w + 6, _font_px() + 6)
 			var cost := _overlap_area(rect, taken)
-			for other in dots:  # other stops (with room for ticket rings) and this one's own dot
+			for other in near:  # other stops (with room for ticket rings) and this one's own dot
 				var dr := radius + (3.0 if other == city else 16.0)
 				var hit := rect.intersection(Rect2(dots[other] - Vector2.ONE * dr, Vector2.ONE * dr * 2.0))
 				if hit.size.x > 0.0 and hit.size.y > 0.0:
@@ -368,21 +378,62 @@ func _city_radius() -> float:
 	return clampf(5.0 + 2.0 * (_scale().x + _scale().y) / 2.0, 7.0, 11.0)
 
 
-# Screen-space pieces of a route, one per train.
+# Halfway along a route's train pieces (on the track even when it bends).
+static func _middle(segs: Array) -> Vector2:
+	var n := segs.size()
+	return (segs[n / 2][0] + segs[n / 2][1]) * 0.5 if n % 2 == 1 else segs[n / 2][0].lerp(segs[n / 2 - 1][1], 0.5)
+
+
+# Screen points of a route: its two ends, with the real track's bends between them where the board has them.
+func _route_line(i: int) -> PackedVector2Array:
+	var r: Dictionary = board.routes[i]
+	var out := PackedVector2Array()
+	if r.has("path"):
+		for p in r.path:
+			out.append(_s(p))
+	else:
+		out.append(_s(board.cities[r.a]))
+		out.append(_s(board.cities[r.b]))
+	return out
+
+
+# The point `d` pixels along a polyline.
+static func _along(line: PackedVector2Array, d: float) -> Vector2:
+	for j in line.size() - 1:
+		var seg := line[j].distance_to(line[j + 1])
+		if d <= seg or j == line.size() - 2:
+			return line[j].lerp(line[j + 1], clampf(d / maxf(seg, 0.001), 0.0, 1.0))
+		d -= seg
+	return line[line.size() - 1]
+
+
+# Screen-space pieces of a route, one per train, spaced along its track.
 func _segments(i: int) -> Array:
 	var r: Dictionary = board.routes[i]
-	var a := _s(board.cities[r.a])
-	var b := _s(board.cities[r.b])
-	var dist := a.distance_to(b)
-	var dir := (b - a) / maxf(dist, 0.001)
-	var trim := minf(_city_radius() + 3.0, maxf(dist / 2.0 - 5.0, 0.0))
-	var s := a + dir * trim
-	var e := b - dir * trim
+	var line := _route_line(i)
+	var total := 0.0
+	for j in line.size() - 1:
+		total += line[j].distance_to(line[j + 1])
+	var trim := minf(_city_radius() + 3.0, maxf(total / 2.0 - 5.0, 0.0))
 	var n: int = r.length
-	var gap := minf(3.0, s.distance_to(e) / n * 0.2)
+	var span := total - trim * 2.0
+	var gap := minf(3.0, span / n * 0.2)
 	var out := []
 	for k in n:
-		out.append([s.lerp(e, float(k) / n) + dir * gap, s.lerp(e, float(k + 1) / n) - dir * gap])
+		var d0 := trim + span * k / n + gap
+		var d1 := trim + span * (k + 1) / n - gap
+		var seg := [_along(line, d0), _along(line, d1)]
+		if line.size() > 2:  # a train that rounds a bend keeps the bend, so it stays on its stations
+			var piece := PackedVector2Array([seg[0]])
+			var acc := 0.0
+			for j in line.size() - 1:
+				acc += line[j].distance_to(line[j + 1])
+				if acc > d0 + 0.5 and acc < d1 - 0.5:
+					piece.append(line[j + 1])
+			if piece.size() > 1:
+				piece.append(seg[1])
+				seg.append(piece)
+		out.append(seg)
 	return out
 
 
@@ -391,10 +442,12 @@ func _pick(pos: Vector2) -> int:
 	var best_d := 12.0
 	for i in board.routes.size():
 		var r: Dictionary = board.routes[i]
-		var d := Geometry2D.get_closest_point_to_segment(pos, _s(board.cities[r.a]), _s(board.cities[r.b])).distance_to(pos)
-		if d < best_d:
-			best_d = d
-			best = i
+		var line := _route_line(i) if r.has("path") else PackedVector2Array([_s(board.cities[r.a]), _s(board.cities[r.b])])
+		for j in line.size() - 1:
+			var d := Geometry2D.get_closest_point_to_segment(pos, line[j], line[j + 1]).distance_to(pos)
+			if d < best_d:
+				best_d = d
+				best = i
 	return best
 
 
@@ -486,10 +539,10 @@ func _draw() -> void:
 	var width := _route_width()
 	if flash_alpha > 0.0 and flash_route >= 0:
 		for seg in _segments(flash_route):
-			draw_line(seg[0], seg[1], Color(1, 1, 1, flash_alpha), width + 14.0)
+			draw_polyline(ClaimArt.piece(seg), Color(1, 1, 1, flash_alpha), width + 14.0)
 	if claim_fx_alpha > 0.0 and claim_fx_route >= 0:
 		for seg in _segments(claim_fx_route):
-			draw_line(seg[0], seg[1], Color(1.0, 0.83, 0.0, claim_fx_alpha * 0.75), width + 20.0)
+			draw_polyline(ClaimArt.piece(seg), Color(1.0, 0.83, 0.0, claim_fx_alpha * 0.75), width + 20.0)
 	for i in board.routes.size():
 		var r: Dictionary = board.routes[i]
 		var owner := -1
@@ -499,22 +552,25 @@ func _draw() -> void:
 			if _victory_glow and owner == my_seat:
 				var segs := _segments(i)
 				var pulse := 0.28 + 0.28 * sin(_victory_time * 5.0 + float(i))
-				draw_line(segs[0][0], segs[segs.size() - 1][1], Color(1.0, 0.83, 0.0, pulse), width * 2.2 + 16.0)
+				for seg in segs:
+					draw_polyline(ClaimArt.piece(seg), Color(1.0, 0.83, 0.0, pulse), width * 2.2 + 16.0)
 			_draw_claimed(i, owner, width)
 			if claim_fx_alpha > 0.0 and claim_fx_route == i and claim_fx_style == "pulse" and claim_style < 2:
 				var segs := _segments(i)
-				var mid: Vector2 = (segs[0][0] + segs[segs.size() - 1][1]) * 0.5
+				var mid := _middle(segs)
 				var initial: String = str(g.players[owner].name).left(1) if g != null else "Y"
 				ClaimArt._bullet(self, mid, player_colors[owner], initial, 15.0)
 			continue
 		var outline := Color("ffeb3b") if i == hover or i == selected_route else Color(0, 0, 0, 0.85)
 		for seg in _segments(i):
+			var piece := ClaimArt.piece(seg)
 			if i == selected_route:
-				draw_line(seg[0], seg[1], Color("ffeb3b", 0.55), width + 16.0)
-			draw_line(seg[0], seg[1], outline, width + 4.0)
-			draw_line(seg[0], seg[1], CARD_COLORS[r.color], width)
+				draw_polyline(piece, Color("ffeb3b", 0.55), width + 16.0)
+			draw_polyline(piece, outline, width + 4.0)
+			draw_polyline(piece, CARD_COLORS[r.color], width)
 
 	var radius := _city_radius()
+	_draw_stations(font, width)
 	_update_layout(font, radius, width)
 	for k in _ticket_pts:  # unfinished tickets: ringed cities, curved line, points badge
 		var t: Dictionary = _all_tickets[k]
@@ -547,5 +603,66 @@ func _draw() -> void:
 		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px()).x
 		draw_rect(Rect2(pos.x - 3, pos.y - _font_px(), w + 6, _font_px() + 6), Color(1, 1, 1, 0.95))
 		draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px(), Color("1b2430"))
+	_draw_station_names(font)
 	if turn_color.a > 0.0:
 		draw_rect(Rect2(Vector2(3, 3), size - Vector2(6, 6)), turn_color, false, 6.0)
+
+
+# Stations a route passes through, drawn as small ticks on the track (the subway map has them).
+func _station_points(i: int) -> Array:
+	var r: Dictionary = board.routes[i]
+	var out := []
+	var stops: Array = r.get("stops", [])
+	for k in stops.size():
+		out.append([stops[k], _s(r.path[k + 1]), _s(r.path[k]), _s(r.path[k + 2])])
+	return out
+
+
+func _draw_stations(_font: Font, width: float) -> void:
+	var dot := clampf(width * 0.32, 2.5, 4.5)
+	var view := Rect2(Vector2.ZERO, size).grow(10)
+	for i in board.routes.size():
+		for st in _station_points(i):
+			if view.has_point(st[1]):
+				draw_circle(st[1], dot + 1.5, Color("1b2430"))
+				draw_circle(st[1], dot, Color("ffffff"))
+
+
+# Names of the stations along routes, once you've zoomed in far enough to read them.
+func _draw_station_names(font: Font) -> void:
+	if _scale().x < STATION_LABEL_PX:
+		return
+	var px := maxi(11, roundi(_font_px() * 0.75))
+	var view := Rect2(Vector2.ZERO, size)
+	var taken: Array = []
+	for city in _label_pos:
+		var lp: Vector2 = _label_pos[city]
+		var lw := font.get_string_size(board.short_names.get(city, city), HORIZONTAL_ALIGNMENT_LEFT, -1, _font_px()).x
+		taken.append(Rect2(lp.x - 3, lp.y - _font_px(), lw + 6, _font_px() + 6))
+	for city in board.cities:
+		var c := _s(board.cities[city])
+		taken.append(Rect2(c - Vector2.ONE * 10.0, Vector2.ONE * 20.0))
+	for i in board.routes.size():
+		for st in _station_points(i):
+			var p: Vector2 = st[1]
+			if not view.has_point(p):
+				continue
+			var label: String = st[0]
+			var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+			var along: Vector2 = (st[3] - st[2]).normalized()
+			var side := Vector2(-along.y, along.x)
+			for sign in [1.0, -1.0]:
+				var anchor: Vector2 = p + side * sign * 9.0
+				# text to the side of the track, leaning away from it
+				var origin := Vector2(anchor.x - (w if side.x * sign < -0.3 else (w / 2.0 if absf(side.x) <= 0.3 else 0.0)), anchor.y + (px if side.y * sign > 0.3 else (px * 0.35 if absf(side.y) <= 0.3 else 0.0)))
+				var rect := Rect2(origin.x - 2, origin.y - px, w + 4, px + 4)
+				var clear := true
+				for t in taken:
+					if rect.intersects(t):
+						clear = false
+						break
+				if clear and view.encloses(rect):
+					taken.append(rect)
+					draw_rect(rect, Color(1, 1, 1, 0.85))
+					draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color("33414f"))
+					break

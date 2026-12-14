@@ -5,7 +5,9 @@ const NYC := "nyc"
 const MANHATTAN := "manhattan"
 const STATE := "ny_state"
 const BROOKLYN := "brooklyn"
+const SUBWAY := "subway"
 const EXTRA_BOARDS := preload("res://core/extra_boards.gd")
+const SUBWAY_BOARD := preload("res://core/subway_board.gd")
 
 # A schematic map in the spirit of the subway diagram: neighborhoods sit on a loose grid inside a
 # rectangle. Manhattan runs down the left edge, the Bronx along the top, Queens on the right,
@@ -84,6 +86,9 @@ const TICKETS := [
 ]
 
 const COLORS := ["red", "blue", "green", "yellow", "black", "white"]
+# The subway map's cards are the trunk-line colors: 1 2 3, 4 5 6, 7, A C E, B D F M and N Q R W.
+# The G, J Z, L, shuttles, Staten Island Railway and the ferry are gray, so any one color builds them.
+const SUBWAY_COLORS := ["red", "green", "purple", "blue", "orange", "yellow"]
 const ROUTE_POINTS := {1: 1, 2: 2, 3: 4, 4: 7, 5: 10, 6: 15}
 
 const NYC_SHORT_NAMES := {
@@ -98,17 +103,25 @@ const NYC_LABELS := {
 
 static var ROUTES: Array = _build_routes()
 static var BOARDS := {
+	SUBWAY: {
+		"title": "NYC Subway", "short_title": "Subway", "description": "Every real subway station, on the real lines",
+		"cities": SUBWAY_BOARD.SUBWAY_CITIES, "routes": _explicit_routes(SUBWAY_BOARD.SUBWAY_CITIES, SUBWAY_BOARD.SUBWAY_ROUTES),
+		"tickets": SUBWAY_BOARD.SUBWAY_TICKETS, "short_names": SUBWAY_BOARD.SUBWAY_SHORT_NAMES,
+		"major": SUBWAY_BOARD.SUBWAY_MAJOR, "colors": SUBWAY_COLORS, "max_zoom": 8.0,
+		"starting_trains": {2: 45, 3: 40, 4: 36, 5: 32}, "max_ticket_cost": 16,
+		"bounds": SUBWAY_BOARD.SUBWAY_BOUNDS, "labels": {},
+	},
 	NYC: {
 		"title": "New York City", "short_title": "NYC", "description": "29 neighborhoods across the five boroughs",
 		"cities": CITIES, "routes": ROUTES, "tickets": TICKETS, "short_names": NYC_SHORT_NAMES,
-		"bounds": Rect2(0, -90, 1230, 890), "labels": NYC_LABELS,
+		"bounds": Rect2(0, -90, 1230, 890), "labels": NYC_LABELS, "classic": true,
 	},
 	MANHATTAN: {
 		"title": "Manhattan", "description": "Uptown, downtown, and crosstown connections",
 		"cities": EXTRA_BOARDS.MANHATTAN_CITIES, "routes": _build_routes(EXTRA_BOARDS.MANHATTAN_CITIES, 300.0, 55.0),
 		"tickets": EXTRA_BOARDS.MANHATTAN_TICKETS, "short_names": EXTRA_BOARDS.MANHATTAN_SHORT_NAMES,
 		"starting_trains": {2: 38, 3: 32, 4: 28, 5: 25}, "max_ticket_cost": 12,
-		"bounds": Rect2(0, -30, 1230, 760),
+		"bounds": Rect2(0, -30, 1230, 760), "classic": true,
 		"labels": {"DOWNTOWN": Vector2(220, 70), "MIDTOWN": Vector2(600, 70), "UPTOWN": Vector2(1000, 70)},
 	},
 	STATE: {
@@ -116,7 +129,7 @@ static var BOARDS := {
 		"cities": EXTRA_BOARDS.STATE_CITIES, "routes": _build_routes(EXTRA_BOARDS.STATE_CITIES, 235.0, 56.0),
 		"tickets": EXTRA_BOARDS.STATE_TICKETS, "short_names": EXTRA_BOARDS.STATE_SHORT_NAMES,
 		"starting_trains": {2: 40, 3: 35, 4: 31, 5: 26}, "max_ticket_cost": 18,
-		"bounds": Rect2(0, -20, 1490, 820),
+		"bounds": Rect2(0, -20, 1490, 820), "classic": true,
 		"labels": {"WESTERN NY": Vector2(200, 135), "NORTH COUNTRY": Vector2(845, 40),
 			"SOUTHERN TIER": Vector2(410, 718), "HUDSON VALLEY": Vector2(955, 772),
 			"LONG ISLAND": Vector2(1320, 793)},
@@ -127,11 +140,29 @@ static var BOARDS := {
 		"routes": _build_routes(EXTRA_BOARDS.BROOKLYN_CITIES, 330.0, 46.0, 6),
 		"tickets": EXTRA_BOARDS.BROOKLYN_TICKETS, "short_names": EXTRA_BOARDS.BROOKLYN_SHORT_NAMES,
 		"starting_trains": {2: 42, 3: 40, 4: 38, 5: 35}, "max_ticket_cost": 16,
-		"bounds": Rect2(0, -55, 1245, 935),
+		"bounds": Rect2(0, -55, 1245, 935), "classic": true,
 		"labels": {"EAST RIVER": Vector2(321, 45), "NORTH BROOKLYN": Vector2(1010, 60),
 			"SOUTH SHORE": Vector2(765, 863)},
 	},
 }
+
+
+# Card colors used on a board.
+static func colors_of(board: Dictionary) -> Array:
+	return board.get("colors", COLORS)
+
+
+# Routes given one by one, each with the track points ("path") and stations ("stops") between its two ends.
+static func _explicit_routes(cities: Dictionary, routes: Array) -> Array:
+	var out := []
+	for r in routes:
+		var route: Dictionary = r.duplicate()
+		var path: Array = [cities[r.a]]
+		path.append_array(r.path)
+		path.append(cities[r.b])
+		route.path = path
+		out.append(route)
+	return out
 
 
 static func _build_routes(cities: Dictionary = CITIES, max_edge: float = MAX_EDGE, train_unit: float = 65.0, max_length: int = 5) -> Array:

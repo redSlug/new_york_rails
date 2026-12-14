@@ -32,7 +32,7 @@ var setup_style := 0  # index into ClaimArt.STYLES
 var setup_name := ""  # the human's name; empty plays as "You"
 var setup_bots := 1
 var setup_bot_level := Bot.REGULAR
-var setup_board := MapData.NYC
+var setup_board := MapData.SUBWAY
 var setup_route_preview: GameState
 var compact := false  # phone-sized window: the map fills the screen, controls float at the edges
 var tray_shift := Vector2.ZERO  # how far the player has dragged the tray from its home spot
@@ -1087,12 +1087,19 @@ func _allow_dialog_swipe(box: VBoxContainer) -> void:
 			button.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
+# The subway map, then a Classic maps button that opens the older boards in the same row.
 func _add_board_buttons(row: HBoxContainer, selected: String, on_selected: Callable) -> void:
+	for old in row.get_children():
+		row.remove_child(old)
+		old.queue_free()
 	row.add_theme_constant_override("separation", 6 if compact else 10)
 	var group := ButtonGroup.new()
 	var selected_style := _box(Color("455c72"))
 	selected_style.border_color = Color("ffd400")
+	var show_classic: bool = row.get_meta("show_classic", false) or MapData.BOARDS[selected].get("classic", false)
 	for board_id: String in MapData.BOARDS:
+		if MapData.BOARDS[board_id].get("classic", false) and not show_classic:
+			continue
 		var button := Button.new()
 		var board: Dictionary = MapData.BOARDS[board_id]
 		button.text = board.get("short_title", board.title)
@@ -1107,6 +1114,21 @@ func _add_board_buttons(row: HBoxContainer, selected: String, on_selected: Calla
 		button.add_theme_stylebox_override("hover_pressed", selected_style)
 		button.pressed.connect(on_selected.bind(board_id))
 		row.add_child(button)
+	if not show_classic:
+		var classic := Button.new()
+		classic.text = "Classic maps ▸"
+		classic.tooltip_text = "New York City, Manhattan, New York State and Brooklyn"
+		classic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		classic.custom_minimum_size.y = 38 if compact else 44
+		if compact:
+			classic.add_theme_font_size_override("font_size", 13)
+		classic.pressed.connect(func() -> void:
+			row.set_meta("show_classic", true)
+			_add_board_buttons(row, selected, on_selected))
+		row.add_child(classic)
+	if dialog_scroll != null:
+		for button in row.get_children():
+			button.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
 # Mid-game, a stray click shouldn't throw the game away, so ask first.
@@ -1573,7 +1595,7 @@ func _on_route_clicked(i: int) -> void:
 	var opts := g.claim_options(i)
 	var r: Dictionary = g.board.routes[i]
 	if opts.is_empty():
-		_warn("%s – %s: %s" % [r.a, r.b, g.can_claim(i, r.color if r.color != "gray" else "red")])
+		_warn("%s – %s: %s" % [r.a, r.b, g.can_claim(i, r.color if r.color != "gray" else MapData.colors_of(g.board)[0])])
 		return
 	if compact and not building:  # phones: a tap picks the route, and only Build claims it
 		map_view.selected_route = i
@@ -1894,7 +1916,7 @@ func _refresh() -> void:
 func _hand_row(small: bool) -> HBoxContainer:
 	var hrow := HBoxContainer.new()
 	hrow.add_theme_constant_override("separation", 4)
-	for card in MapData.COLORS + [GameState.WILD]:
+	for card in MapData.colors_of(g.board) + [GameState.WILD]:
 		var n: int = g.players[HUMAN].hand.get(card, 0)
 		var pc := PanelContainer.new()
 		pc.custom_minimum_size = Vector2(28, 36) if small else Vector2(60, 84)

@@ -347,7 +347,7 @@ static func _draw_for(g: GameState, pi: int, needed: Array) -> String:
 		var color: String = r.color
 		if color == "gray":
 			var best := ""
-			for c in MapData.COLORS:
+			for c in MapData.colors_of(g.board):
 				if best == "" or hand.get(c, 0) > hand.get(best, 0):
 					best = c
 			color = best
