@@ -19,10 +19,20 @@ class PC extends wrtc.RTCPeerConnection {
 // A WebSocket that can't reach anything while its page is "offline": a phone page asleep in the background, or no signal
 function flakySocket(ctx) {
   return class extends WebSocket {
-    constructor(url, ...rest) { super(ctx.offline ? 'ws://127.0.0.1:9124/' : url, ...rest); }
+    constructor(url, ...rest) { super(ctx.offline ? 'ws://127.0.0.1:9124/' : url, ...rest); (ctx._sockets = ctx._sockets || []).push(this); }
   };
 }
-function browser(search) {
+// What a phone page can come back from the background with (iOS Safari above all): a server link that still looks open
+// but is dead. Nothing it sends arrives, nothing reaches it, and it never says it closed.
+function deadLink(ctx) {
+  const ws = ctx._sockets[ctx._sockets.length - 1];
+  ws.onmessage = null; ws.onclose = null; ws.onerror = null; ws.send = () => {};
+}
+// A friend's page that sends its knock and then goes away without a word (closed, reloaded, phone locked): its link never opens.
+class StuckPC extends PC {
+  setRemoteDescription() { return new Promise(() => {}); }
+}
+function browser(search, opts = {}) {
   const loc = { origin: 'https://redslug.github.io', pathname: '/new_york_rails_play/', search, hash: '' };
   const ctx = {
     console, setTimeout, clearTimeout, setInterval, clearInterval, fetch, WebSocket, URLSearchParams, URL,
@@ -30,7 +40,7 @@ function browser(search) {
     navigator: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36', mediaDevices: {} },
     location: loc,
     history: { replaceState: (a, b, url) => { loc.search = url.includes('?') ? url.slice(url.indexOf('?')) : ''; } },
-    RTCPeerConnection: PC, RTCSessionDescription: wrtc.RTCSessionDescription, RTCIceCandidate: wrtc.RTCIceCandidate,
+    RTCPeerConnection: opts.stuck ? StuckPC : PC, RTCSessionDescription: wrtc.RTCSessionDescription, RTCIceCandidate: wrtc.RTCIceCandidate,
     MediaStream: wrtc.MediaStream,
     nyrPeerServer: { host: '127.0.0.1', port: 9123, path: '/', secure: false },
   };
@@ -57,6 +67,12 @@ async function waitFor(ctx, type, ms = 15000) {
   throw new Error('timed out waiting for ' + type);
 }
 let fails = 0;
+// PeerJS 1.5.4 can still be adding a candidate to a link that was just closed; in a browser that is a harmless console
+// error, but it would stop node. Any other stray promise error is a failure.
+process.on('unhandledRejection', e => {
+  if (String(e && e.message).includes("reading 'emitError'")) return;
+  console.log('FAIL unhandled', e); fails++;
+});
 const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 
 (async () => {
@@ -148,6 +164,55 @@ const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail
   await waitFor(friend3, 'connected');
   check(true, 'after a short drop the host is back on the server and the friend joins');
   for (const b of [host2, friend2, host3, friend3]) b.nyrNet.leave();
+
+  // Real play, Dec 14: the host sends the link from another app and comes back to the game, but the phone hands the
+  // page back a dead server link that still looks open. The server either keeps the host on its list (knocks vanish)
+  // or drops it (the friend hears "not there"); either way the friend waited and never got in.
+  const host4 = browser('');
+  host4.nyrNet.host();
+  const code4 = (await waitFor(host4, 'opened')).data;
+  deadLink(host4); // the server still lists the host, but nothing reaches it
+  const friend4 = browser('');
+  friend4.nyrKnockAnswerMs = 2500;
+  friend4.nyrNet.join(code4);
+  await sleep(3000);
+  check(!friend4._seen && JSON.parse(friend4.nyrNet.poll()).every(e => e.type !== 'connected'), 'a knock into a dead host link gets no answer');
+  host4.nyrNet.wake && host4.nyrNet.wake(true); // the host's game comes back on screen
+  await waitFor(friend4, 'connected', 15000);
+  await waitFor(host4, 'connected', 15000);
+  check(true, 'dead link the server still lists: the host makes a fresh one on coming back, and the friend gets in');
+  check(!host4._seen.some(e => e.type === 'opened'), 'same room code after the fresh link');
+
+  const host5 = browser('');
+  host5.nyrNet.host();
+  const code5 = (await waitFor(host5, 'opened')).data;
+  deadLink(host5);
+  clients['nyrails-' + code5].getSocket().close(); // the server gives up on the silent host; the host's page never hears
+  await sleep(500);
+  const friend5 = browser('');
+  friend5.nyrJoinRetryMs = 700;
+  friend5.nyrNet.join(code5);
+  await waitFor(friend5, 'waiting');
+  await sleep(2000);
+  host5.nyrNet.wake && host5.nyrNet.wake(true);
+  await waitFor(friend5, 'connected', 15000);
+  await waitFor(host5, 'connected', 15000);
+  check(true, 'dead link the server dropped: the friend waits, the host comes back, the friend gets in');
+
+  // a friend's first try reached the host and then went nowhere: a newer knock (the friend again, or a reload) gets in
+  const host6 = browser('');
+  host6.nyrNet.host();
+  const code6 = (await waitFor(host6, 'opened')).data;
+  const gone = browser('', { stuck: true });
+  gone.nyrNet.join(code6);
+  await sleep(2000);
+  const friend6 = browser('');
+  friend6.nyrNet.join(code6);
+  await waitFor(friend6, 'connected', 12000);
+  await waitFor(host6, 'connected', 12000);
+  check(true, 'an earlier knock that never opened does not lock the friend out');
+  check(friend6.nyrNet.send('in') && (await waitFor(host6, 'data')).data === 'in', 'they can play');
+  for (const b of [host4, friend4, host5, friend5, host6, gone, friend6]) b.nyrNet.leave();
   console.log('net.js tests done, failures:', fails);
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.log('FAIL', e.message); process.exit(1); });
