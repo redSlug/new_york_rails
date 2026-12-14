@@ -1,13 +1,13 @@
 class_name StylePreview
 extends Control
-## A small three-car sample of one train style, in the color currently picked on the setup screen.
+## A small three-car sample of one train style, in the player's color. Used by the Train style setting.
 
 var style := 0
-var owner_main: Control  # the main scene, read for the picked color
+var color := Color.WHITE
 
 
 func _draw() -> void:
-	var col: Color = MapView.PLAYER_COLORS[owner_main.setup_color]
+	var col := color
 	var y := size.y / 2.0
 	var x0 := 14.0
 	var x1 := size.x - 14.0

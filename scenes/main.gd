@@ -28,7 +28,6 @@ var break_check := 0.0
 var bar_height := 0.0  # tallest the bottom bar has been
 var game_started_msec := 0  # when the current game began, for the leaderboard time
 var setup_color := 0  # index into MapView.PLAYER_COLORS
-var setup_style := 0  # index into ClaimArt.STYLES
 var setup_name := ""  # the human's name; empty plays as "You"
 var setup_bots := 1
 var setup_bot_level := Bot.REGULAR
@@ -631,6 +630,8 @@ func _build_setting_card(heading: String, current: String, options: Array, on_se
 		head.add_child(prev)
 	inner.add_child(head)
 
+	if options.is_empty():  # the caller fills in its own choices
+		return card
 	var row := GridContainer.new()
 	row.columns = options.size()
 	row.add_theme_constant_override("h_separation", 6)
@@ -680,6 +681,8 @@ func _show_settings() -> void:
 			celebration_fx.preview_victory(HighScore.win_celebration(), _human_color())
 	))
 
+	box.add_child(_train_style_card())
+
 	box.add_child(_build_setting_card(
 		"New-game screen look",
 		HighScore.look(),
@@ -713,6 +716,41 @@ func _show_settings() -> void:
 
 	for node in overlay.get_children():
 		_on_tap(node, go_back)
+
+
+# Settings: how your claimed routes look. Each button shows three cars in that style, in your color.
+func _train_style_card() -> PanelContainer:
+	var card := _build_setting_card("Train style", "", [], Callable(), Callable())
+	var inner := card.get_child(0) as VBoxContainer
+	var current := HighScore.train_style()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	inner.add_child(row)
+	for st in ClaimArt.STYLES.size():
+		var b := Button.new()
+		b.tooltip_text = ClaimArt.STYLES[st]
+		b.custom_minimum_size = Vector2(0, 52 if compact else 72)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_contents = true
+		_style_seg_button(b, st == current)
+		var preview := StylePreview.new()
+		preview.style = st
+		preview.color = _human_color()
+		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(preview)
+		preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		b.pressed.connect(func() -> void:
+			HighScore.set_train_style(st)
+			map_view.claim_style = st
+			map_view.queue_redraw()
+			_show_settings())
+		row.add_child(b)
+	var name_label := Label.new()
+	name_label.text = ClaimArt.STYLES[current]
+	name_label.add_theme_font_size_override("font_size", 12 if compact else 13)
+	name_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	inner.add_child(name_label)
+	return card
 
 
 func _preview_route_celebration() -> void:
@@ -1562,7 +1600,7 @@ func _start_game(friend: Dictionary = {}) -> void:
 	focused_ticket = ""
 	map_view.focus_cities = []
 	map_view.reset_view()
-	map_view.claim_style = setup_style
+	map_view.claim_style = HighScore.train_style()
 	var colors: Array = [MapView.PLAYER_COLORS[setup_color]]  # bots take the remaining colors in order
 	for c in MapView.PLAYER_COLORS.size():
 		if c != setup_color:
@@ -1629,7 +1667,7 @@ func _resume_game() -> bool:
 	game_over_place = -1
 	game_started_msec = Time.get_ticks_msec() - int(extra.get("elapsed", 0)) * 1000
 	map_view.reset_view()
-	map_view.claim_style = int(extra.get("claim_style", 0))
+	map_view.claim_style = HighScore.train_style()  # the Settings pick, also for a game saved before it changed
 	map_view.player_colors = colors
 	map_view.g = g
 	var log = extra.get("bot_log", {})
@@ -3160,7 +3198,7 @@ func _begin_joined_game(msg: Dictionary) -> void:
 	net_rev = int(msg.get("rev", 0))
 	game_started_msec = Time.get_ticks_msec()
 	map_view.reset_view()
-	map_view.claim_style = setup_style
+	map_view.claim_style = HighScore.train_style()
 	map_view.player_colors = colors
 	map_view.my_seat = HUMAN
 	map_view.g = g
