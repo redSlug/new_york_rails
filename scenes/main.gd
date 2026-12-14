@@ -57,9 +57,18 @@ var hide_bottom := false
 var hide_side := false
 var side_peek: Button
 var hide_all := false  # the "Map only" button: bars, buttons and the ticket strip, leaving just the map
+var cards_peek: PanelContainer  # your cards, just above the ticket picker
 var picker_panel: Control  # the ticket-choice strip while it is open
 var bot_log := {}  # player index -> their last few turns, each an Array of Bot.last_event dictionaries
 const LOG_TURNS := 5
+var bot_feed: Array = []  # every bot's turns in the order played, newest last: {"who": player index, "events": [...]}
+const FEED_TURNS := 30
+var feed_open := false
+var feed_button: Button  # phones: the last bot move, under "Map only"
+var feed_corner_button: Button  # desktop: the same button, in the map's top-right corner
+var feed_panel: PanelContainer
+var feed_scroll: ScrollContainer
+var feed_list: VBoxContainer
 var game_id := 0  # bumped on restart so a stale bot loop exits
 var celebration_fx: CelebrationFx
 var last_human_claim := -1
@@ -305,6 +314,26 @@ func _build_ui() -> void:
 	hide_all_button.focus_mode = Control.FOCUS_NONE
 	hide_all_button.pressed.connect(_set_hide_all.bind(true))
 	side.add_child(hide_all_button)
+	feed_button = _make_feed_button()
+	side.add_child(feed_button)
+	feed_corner_button = _make_feed_button()
+	add_child(feed_corner_button)
+	feed_corner_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+
+	# The rolling list of bot moves. It doesn't dim or block the game, so it can stay open while the bots play.
+	feed_panel = PanelContainer.new()
+	feed_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.93)))
+	feed_panel.visible = false
+	add_child(feed_panel)
+	feed_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	feed_scroll = ScrollContainer.new()
+	feed_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	feed_scroll.scroll_deadzone = 8
+	feed_panel.add_child(feed_scroll)
+	feed_list = VBoxContainer.new()
+	feed_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	feed_list.add_theme_constant_override("separation", 7)
+	feed_scroll.add_child(feed_list)
 	side_peek = Button.new()  # what is left of the side column when it is hidden
 	side_peek.text = "Show UI"
 	side_peek.custom_minimum_size = Vector2(84, 40)
@@ -513,7 +542,9 @@ func _place_map() -> void:
 	map_view.offset_bottom = -inset.z if bottom else -(bar_height + 12.0 + inset.z)
 	if compact and last_dp.y - (map_view.offset_top - map_view.offset_bottom) < last_dp.y * 0.4:
 		map_view.offset_bottom = -maxf(inset.z, 0.0)  # the map keeps at least 40% of the height instead of shrinking to a sliver
+	_place_cards_peek()
 	map_view.queue_redraw()
+	_place_feed()
 
 
 func _tint_button(b: Button, col: Color) -> void:
@@ -650,7 +681,9 @@ func _build_setting_card(heading: String, current: String, options: Array, on_se
 
 
 func _show_settings() -> void:
-	var box := _open_overlay()
+	# Picking an option rebuilds this screen, so remember how far down you were.
+	var scrolled := dialog_scroll.scroll_vertical if dialog_scroll != null and dialog_rebuild == _show_settings else 0
+	var box := _open_overlay(true)
 	dialog_rebuild = _show_settings
 	box.custom_minimum_size = Vector2(minf(480.0, last_dp.x - 56.0) if compact else 480.0, 0)
 	var title := Label.new()
@@ -714,8 +747,19 @@ func _show_settings() -> void:
 	nav.add_child(keep)
 	box.add_child(nav)
 
-	for node in overlay.get_children():
-		_on_tap(node, go_back)
+	if not compact:
+		for node in overlay.get_children():
+			_on_tap(node, go_back)
+		return
+	# A swipe anywhere scrolls. "Tap outside to go back" is off here: it would also catch taps on the buttons.
+	_allow_dialog_swipe(box)
+	for card in box.find_children("*", "PanelContainer", true, false):
+		card.mouse_filter = Control.MOUSE_FILTER_PASS
+	if scrolled > 0:
+		var scroll := dialog_scroll
+		await get_tree().process_frame
+		if is_instance_valid(scroll):
+			scroll.scroll_vertical = scrolled
 
 
 # Settings: how your claimed routes look. Each button shows three cars in that style, in your color.
@@ -1614,6 +1658,7 @@ func _start_game(friend: Dictionary = {}) -> void:
 		g.players[i]["level"] = setup_bot_level
 	setup_route_preview = null
 	bot_log = {}
+	bot_feed = []
 	last_human_claim = -1
 	game_over_place = -1
 	if celebration_fx != null:
@@ -1643,7 +1688,7 @@ func _save_game() -> void:
 		return
 	SavedGame.save(g, {
 		"player_colors": map_view.player_colors, "claim_style": map_view.claim_style,
-		"elapsed": (Time.get_ticks_msec() - game_started_msec) / 1000, "bot_log": bot_log,
+		"elapsed": (Time.get_ticks_msec() - game_started_msec) / 1000, "bot_log": bot_log, "bot_feed": bot_feed,
 		"unpinned": map_view.hidden_tickets.keys(), "show_pinned": map_view.show_tickets,
 	})
 
@@ -1672,6 +1717,8 @@ func _resume_game() -> bool:
 	map_view.g = g
 	var log = extra.get("bot_log", {})
 	bot_log = log if typeof(log) == TYPE_DICTIONARY else {}
+	var feed = extra.get("bot_feed", [])
+	bot_feed = feed if typeof(feed) == TYPE_ARRAY else []
 	map_view.reset_ticket_view()
 	var unpinned = extra.get("unpinned", [])
 	if typeof(unpinned) == TYPE_ARRAY:
@@ -1692,6 +1739,129 @@ func _log_move(pi: int, event: Dictionary, new_turn: bool) -> void:
 			turns.pop_front()
 	turns.back().append(event)
 	bot_log[pi] = turns
+	if new_turn or bot_feed.is_empty() or bot_feed.back().who != pi:
+		bot_feed.append({"who": pi, "events": []})
+		if bot_feed.size() > FEED_TURNS:
+			bot_feed.pop_front()
+	bot_feed.back().events.append(event)
+
+
+func _make_feed_button() -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(SIDE_W, 46)
+	b.clip_text = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 13)
+	b.tooltip_text = "Show or hide what the bots have been doing"
+	b.pressed.connect(func() -> void:
+		feed_open = not feed_open
+		_refresh_feed())
+	return b
+
+
+# Two short lines for the button: who moved last, and what they did.
+func _feed_summary(entry: Dictionary) -> String:
+	var who: String = g.players[entry.who].name
+	var events: Array = entry.events
+	var e: Dictionary = events.back()
+	match e.kind:
+		"claim":
+			return "%s built\nroute +%d" % [who, e.points]
+		"tickets":
+			return "%s took\n%d ticket%s" % [who, e.kept, "" if e.kept == 1 else "s"]
+		"up", "down":
+			return "%s drew\n%d card%s" % [who, events.size(), "" if events.size() == 1 else "s"]
+	return "%s\npassed" % who
+
+
+# One turn in the list: the bot's name in its color, then words, or a square per card drawn.
+func _feed_row(entry: Dictionary) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var who := _plain(g.players[entry.who].name)
+	who.add_theme_color_override("font_color", map_view.player_colors[entry.who].lightened(0.3))
+	who.add_theme_font_size_override("font_size", 13)
+	who.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(who)
+	var drew := false
+	for e in entry.events:
+		var text := "passed"
+		match e.kind:
+			"claim":
+				text = "built %s – %s (+%d)" % [e.a, e.b, e.points]
+			"tickets":
+				text = "took %d ticket%s" % [e.kept, "" if e.kept == 1 else "s"]
+			"up", "down":
+				if not drew:
+					var verb := _plain("drew")
+					verb.add_theme_font_size_override("font_size", 13)
+					row.add_child(verb)
+					drew = true
+				var color: String = e.get("color", "gray")
+				var sw := _swatch(MapView.CARD_COLORS.get(color, MapView.CARD_COLORS.gray))
+				if color == GameState.WILD:
+					sw.add_theme_stylebox_override("panel", _rainbow())
+				sw.custom_minimum_size = Vector2(16, 18)
+				sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				if e.kind == "down":  # a blind draw: nobody else sees the color
+					var q := _plain("?")
+					q.add_theme_font_size_override("font_size", 12)
+					q.add_theme_color_override("font_color", Color("111111"))
+					q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					sw.add_child(q)
+				row.add_child(sw)
+				continue
+		var l := _plain(text)
+		l.add_theme_font_size_override("font_size", 13)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+	return row
+
+
+# Updates the last-move buttons and redraws the list, newest first.
+func _refresh_feed() -> void:
+	if g == null:
+		return
+	for b in [feed_button, feed_corner_button]:
+		b.disabled = bot_feed.is_empty()
+		b.text = "Bot moves" if bot_feed.is_empty() else _feed_summary(bot_feed.back())
+		var col: Color = Color(1, 1, 1, 0.14) if bot_feed.is_empty() else map_view.player_colors[bot_feed.back().who]
+		for state in ["normal", "hover", "pressed", "disabled"]:
+			var sb := _box(Color("2f3e52") if state == "hover" else Color("232e3d"))
+			sb.border_color = col
+			b.add_theme_stylebox_override(state, sb)
+	for c in feed_list.get_children():
+		feed_list.remove_child(c)
+		c.queue_free()
+	for k in range(bot_feed.size() - 1, -1, -1):
+		feed_list.add_child(_feed_row(bot_feed[k]))
+	feed_scroll.scroll_vertical = 0
+	_place_feed()
+
+
+# The list sits against the right side of the map: beside the button column on phones, under the corner button on desktop.
+func _place_feed() -> void:
+	if feed_panel == null:
+		return
+	var inset := _inset()
+	var top := map_view.offset_top + 8.0
+	feed_corner_button.visible = not compact and g != null and not hide_all
+	feed_corner_button.offset_left = -(SIDE_W + 20.0)
+	feed_corner_button.offset_right = -20.0
+	feed_corner_button.offset_top = top
+	feed_corner_button.offset_bottom = top + 46.0
+	if not compact:
+		top += 52.0
+	var right := _frame_right() - 4.0 if compact else -20.0
+	var width := 250.0 if compact else 320.0
+	var room := last_dp.y - inset.x - inset.z if compact else 900.0
+	var height := clampf(room + map_view.offset_bottom - map_view.offset_top - 16.0, 100.0, 300.0 if compact else 420.0)
+	feed_panel.visible = feed_open and g != null and not bot_feed.is_empty() and not hide_all
+	feed_panel.offset_left = right - width
+	feed_panel.offset_right = right
+	feed_panel.offset_top = top
+	feed_panel.offset_bottom = top + height
 
 
 # A small colored square, like a card: its real color for a face-up draw, gray for a blind one.
@@ -2099,6 +2269,8 @@ func _on_tickets() -> void:
 		l.text = "%s → %s   (−%d if unfinished)" % [tk.a, tk.b, tk.points]
 		box.add_child(l)
 		lost += tk.points
+	box.add_child(_section("Your cards"))
+	box.add_child(_hand_row(compact))
 	box.add_child(_section("They would cost you %d points now. Draw more tickets anyway?" % lost))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -2233,6 +2405,7 @@ func _refresh() -> void:
 
 	map_view.queue_redraw()
 	_rebuild_bar()
+	_refresh_feed()
 
 
 # The player's cards, one colored box per color with its count.
@@ -2603,7 +2776,44 @@ func _show_ticket_dialog() -> void:
 		_advance())
 	row.add_child(confirm)
 	update.call()
+	cards_peek = _build_cards_peek()
+	ticket_overlay.add_child(cards_peek)
 	_place_map()
+
+
+func _build_cards_peek() -> PanelContainer:
+	var peek := PanelContainer.new()
+	var sb := _panel_style(Color(0.1, 0.14, 0.19, 0.98))
+	sb.set_content_margin_all(4)
+	peek.add_theme_stylebox_override("panel", sb)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	peek.add_child(row)
+	row.add_child(_section("Your cards"))
+	var hand := _hand_row(true)
+	if not compact:  # room for bigger ones
+		for pc in hand.get_children():
+			pc.custom_minimum_size = Vector2(44, 52)
+			pc.get_child(0).add_theme_font_size_override("font_size", 18)
+	row.add_child(hand)
+	return peek
+
+
+# Sits on top of the picker, and the map ends above it so no stop is hidden while you choose.
+func _place_cards_peek() -> void:
+	if cards_peek == null or not is_instance_valid(cards_peek) or picker_panel == null:
+		return
+	cards_peek.visible = not hide_all
+	if hide_all:
+		return
+	var below := 6.0 + _inset().z + maxf(picker_panel.get_combined_minimum_size().y, picker_panel.custom_minimum_size.y) + 4.0
+	var height := cards_peek.get_combined_minimum_size().y
+	cards_peek.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	cards_peek.offset_left = 8.0 + _inset().w
+	cards_peek.offset_right = cards_peek.offset_left + cards_peek.get_combined_minimum_size().x
+	cards_peek.offset_bottom = -below
+	cards_peek.offset_top = -below - height
+	map_view.offset_bottom = minf(map_view.offset_bottom, -(below + height + 4.0))
 
 
 func _show_game_over() -> void:
@@ -3204,6 +3414,7 @@ func _begin_joined_game(msg: Dictionary) -> void:
 	map_view.g = g
 	map_view.reset_ticket_view()
 	bot_log = {}
+	bot_feed = []
 	last_human_claim = -1
 	game_over_place = -1
 	if celebration_fx != null:
@@ -3217,6 +3428,7 @@ func _net_send_state() -> void:
 	var msg := {"t": "state", "rev": net_rev, "game": g.to_dict()}
 	if net_host:
 		msg.log = bot_log  # the host's browser plays the bots, so only it has their history
+		msg.feed = bot_feed
 	online.send(msg)
 
 
@@ -3239,6 +3451,9 @@ func _apply_net_state(msg: Dictionary) -> void:
 	var log = msg.get("log")
 	if not net_host and typeof(log) == TYPE_DICTIONARY:
 		bot_log = log
+	var feed = msg.get("feed")
+	if not net_host and typeof(feed) == TYPE_ARRAY:
+		bot_feed = feed
 	for ri in g.claimed:
 		if not before.has(ri):
 			map_view.flash(ri)
