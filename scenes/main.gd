@@ -6,6 +6,7 @@ const MAX_BOTS := 4
 const NAME_LENGTH := 12
 const SIDE_W := 116.0  # width of the right-hand button column on phones
 const DARK_TEXT := ["yellow", "white"]
+const LOGO := preload("res://assets/logo.png")  # subway-sign logo on the start screen
 
 var g: GameState
 var map_view: MapView
@@ -775,11 +776,13 @@ func _build_setup() -> void:
 	var box := _open_overlay(true)
 	dialog_rebuild = _build_setup
 	box.custom_minimum_size = Vector2(0 if compact else 640.0, 0)  # on a phone the content decides, so nothing gets clipped
-	var title := Label.new()
-	title.text = "New York Rails"
-	title.add_theme_font_size_override("font_size", 24 if compact else 40)
-	title.add_theme_color_override("font_color", Color("ffd400"))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var title := TextureRect.new()  # the subway-sign logo, drawn at 2x so it stays sharp
+	title.texture = LOGO
+	title.tooltip_text = "New York Rails"
+	title.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	title.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	title.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # shown well below its 840 px, so smooth the shrink
+	title.custom_minimum_size = Vector2(0, 64 if compact else 110)
 	box.add_child(title)
 	var best_label := _section("")
 	best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
