@@ -12,8 +12,18 @@ func host() -> void:
 	opened.emit.call_deferred(code)
 
 
+var clipboard := ""  # what paste() hands back
+var away := false  # a host whose phone has the game in the background: friends wait until it's back
+var _knocking: Node = null
+
+
 func join(room: String) -> void:
+	room = room.strip_edges().to_upper()
 	var h = hosts.get(room)
+	if h != null and h.away:
+		h._knocking = self
+		waiting.emit.call_deferred()
+		return
 	if h == null:
 		failed.emit.call_deferred(Online._explain("peer-unavailable"))
 		return
@@ -21,6 +31,23 @@ func join(room: String) -> void:
 	h.other = self
 	h.connected.emit.call_deferred()
 	connected.emit.call_deferred()
+
+
+## The host's game comes back to the front: a friend who was waiting gets in.
+func come_back() -> void:
+	away = false
+	if _knocking != null:
+		var f = _knocking
+		_knocking = null
+		f.join(code)
+
+
+func copy_code(_code: String) -> void:
+	shared.emit.call_deferred("code-copied")
+
+
+func paste() -> void:
+	pasted.emit.call_deferred(clipboard)
 
 
 func leave() -> void:

@@ -16,6 +16,12 @@ class PC extends wrtc.RTCPeerConnection {
     return super.addEventListener(type, ev => fn(Object.assign({}, ev, { type: ev.type, target: this, candidate: ev.candidate, channel: ev.channel })), opts);
   }
 }
+// A WebSocket that can't reach anything while its page is "offline": a phone page asleep in the background, or no signal
+function flakySocket(ctx) {
+  return class extends WebSocket {
+    constructor(url, ...rest) { super(ctx.offline ? 'ws://127.0.0.1:9124/' : url, ...rest); }
+  };
+}
 function browser(search) {
   const loc = { origin: 'https://redslug.github.io', pathname: '/new_york_rails_play/', search, hash: '' };
   const ctx = {
@@ -28,6 +34,7 @@ function browser(search) {
     MediaStream: wrtc.MediaStream,
     nyrPeerServer: { host: '127.0.0.1', port: 9123, path: '/', secure: false },
   };
+  ctx.WebSocket = flakySocket(ctx);
   ctx.window = ctx; ctx.self = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(peerSrc, ctx);
@@ -55,7 +62,10 @@ const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail
 (async () => {
   const app = express();
   const srv = app.listen(9123, '127.0.0.1');
-  app.use('/', ExpressPeerServer(srv, { path: '/' }));
+  const peerServer = ExpressPeerServer(srv, { path: '/' });
+  const clients = {};
+  peerServer.on('connection', c => { clients[c.getId()] = c; });
+  app.use('/', peerServer);
   await sleep(500);
   const host = browser('');
   check(host.nyrNet.ready(), 'PeerJS loads in the page');
@@ -73,10 +83,14 @@ const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail
   check(room === code && friend.location.search === '', 'the link gives the room code once and leaves the address bar clean');
   check(friend.nyrNet.takeRoom() === '', 'a reload does not join again');
 
-  // a wrong code first
+  // a wrong code first: the friend keeps knocking for a while (the host may be asleep in another app), then gives up
+  friend.nyrJoinWaitMs = 8000; friend.nyrJoinRetryMs = 500; // the server itself waits 5 s before it says a room isn't there
+  const t0 = Date.now();
   friend.nyrNet.join('ZZZZZ');
+  await waitFor(friend, 'waiting');
+  check(true, 'a room that is not there yet: the friend is told it is waiting');
   const bad = await waitFor(friend, 'error');
-  check(bad.data === 'peer-unavailable', 'a dead room code reports peer-unavailable');
+  check(bad.data === 'peer-unavailable' && Date.now() - t0 >= 7500, 'a dead room code reports peer-unavailable after the wait, not at once');
 
   friend.nyrNet.join(room.toLowerCase());
   await waitFor(friend, 'connected');
@@ -101,6 +115,39 @@ const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail
   check(host.nyrNet.send('x') === false, 'sending after the friend left reports failure');
 
   host.nyrNet.leave(); third.nyrNet.leave();
+
+  // The bug from real play: the host sends the link, their phone puts the game to sleep in another app and it drops off
+  // the server. The friend opens the link while the host is still away, and the host comes back a few seconds later.
+  const host2 = browser('');
+  host2.nyrNet.host();
+  const code2 = (await waitFor(host2, 'opened')).data;
+  host2.offline = true;
+  clients['nyrails-' + code2].getSocket().close(); // the server loses the sleeping host
+  await sleep(1500);
+  const friend2 = browser('?room=' + code2);
+  friend2.nyrJoinRetryMs = 700;
+  friend2.nyrNet.join(friend2.nyrNet.takeRoom());
+  await waitFor(friend2, 'waiting');
+  check(true, 'friend opens the link while the host is away: waiting, not an error');
+  await sleep(3000);
+  host2.offline = false; // the host comes back to the game
+  await waitFor(friend2, 'connected', 20000);
+  await waitFor(host2, 'connected', 20000);
+  check(true, 'the host comes back under the same code and the friend gets in');
+  check(!host2._seen.some(e => e.type === 'opened'), 'the host is not given a new room code when it comes back');
+  check(friend2.nyrNet.send('made-it') && (await waitFor(host2, 'data')).data === 'made-it', 'they can play');
+
+  // the host's connection to the server drops mid-wait and comes straight back: a friend can still join
+  const host3 = browser('');
+  host3.nyrNet.host();
+  const code3 = (await waitFor(host3, 'opened')).data;
+  clients['nyrails-' + code3].getSocket().close();
+  await sleep(2500);
+  const friend3 = browser('');
+  friend3.nyrNet.join(code3);
+  await waitFor(friend3, 'connected');
+  check(true, 'after a short drop the host is back on the server and the friend joins');
+  for (const b of [host2, friend2, host3, friend3]) b.nyrNet.leave();
   console.log('net.js tests done, failures:', fails);
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.log('FAIL', e.message); process.exit(1); });
