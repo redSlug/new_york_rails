@@ -54,4 +54,4 @@ for k, o in OPTIONS.items():
     L.append('const %s_TRAINS := %s' % (K, '{' + ', '.join('%d: %d' % kv for kv in TRAINS[k].items()) + '}'))
     L.append('const %s_MAX_TICKET := %d' % (K, MAXC[k]))
     L.append('')
-open('__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..', '..', 'core', 'subway_options.gd')', 'w').write('\n'.join(L) + '\n')
+open(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..', '..', 'core', 'subway_options.gd'), 'w').write('\n'.join(L) + '\n')
