@@ -113,7 +113,7 @@ const STATE_SHORT_NAMES := {
 # Brooklyn spreads from the East River to the southern shore. The southern and
 # eastern corridors leave room for long claims and detours into the center.
 const BROOKLYN_CITIES := {
-	"DUMBO": Vector2(145, 110), "Brooklyn Heights": Vector2(130, 250),
+	"DUMBO": Vector2(145, 110), "BK Heights": Vector2(130, 250),
 	"Downtown Brooklyn": Vector2(275, 182), "Navy Yard": Vector2(462, 148),
 	"Greenpoint": Vector2(777, 65), "Williamsburg": Vector2(731, 201),
 	"Bushwick": Vector2(966, 217), "Cypress Hills": Vector2(1131, 123),
@@ -121,7 +121,8 @@ const BROOKLYN_CITIES := {
 	"Bedford-Stuyvesant": Vector2(805, 310), "Broadway Junction": Vector2(1003, 340),
 	"East New York": Vector2(1155, 392), "Gowanus": Vector2(150, 385),
 	"Park Slope": Vector2(278, 371), "Prospect Heights": Vector2(459, 367),
-	"Crown Heights": Vector2(649, 350), "Brownsville": Vector2(858, 444),
+	"Crown Heights": Vector2(649, 350),
+	"Prospect Lefferts Gardens": Vector2(560, 430), "Brownsville": Vector2(858, 444),
 	"Red Hook": Vector2(76, 510), "Sunset Park": Vector2(203, 517),
 	"Borough Park": Vector2(354, 526), "Kensington": Vector2(498, 511),
 	"Flatbush": Vector2(628, 490), "East Flatbush": Vector2(771, 576),
@@ -135,8 +136,8 @@ const BROOKLYN_CITIES := {
 
 const BROOKLYN_TICKETS := [
 	["DUMBO", "Park Slope"], ["DUMBO", "Williamsburg"], ["DUMBO", "Kensington"],
-	["Brooklyn Heights", "Borough Park"], ["Brooklyn Heights", "Crown Heights"],
-	["Brooklyn Heights", "Red Hook"], ["Brooklyn Heights", "Sunset Park"],
+	["BK Heights", "Borough Park"], ["BK Heights", "Crown Heights"],
+	["BK Heights", "Red Hook"], ["BK Heights", "Sunset Park"],
 	["Downtown Brooklyn", "Bedford-Stuyvesant"], ["Downtown Brooklyn", "Flatbush"],
 	["Downtown Brooklyn", "Dyker Heights"], ["Downtown Brooklyn", "Bushwick"],
 	["Navy Yard", "East Flatbush"], ["Navy Yard", "Sunset Park"], ["Navy Yard", "Greenpoint"],
@@ -163,10 +164,12 @@ const BROOKLYN_TICKETS := [
 	["Bensonhurst", "Brighton Beach"], ["Gravesend", "Marine Park"],
 	["Midwood", "Manhattan Beach"], ["Marine Park", "Brighton Beach"],
 	["Coney Island", "Sheepshead Bay"], ["Brighton Beach", "Manhattan Beach"],
+	["Prospect Lefferts Gardens", "Bay Ridge"], ["Prospect Lefferts Gardens", "Greenpoint"],
+	["Prospect Lefferts Gardens", "Cypress Hills"],
 ]
 
 const BROOKLYN_SHORT_NAMES := {
-	"Brooklyn Heights": "Bklyn Hts.", "Downtown Brooklyn": "Downtown",
+	"Downtown Brooklyn": "Downtown", "Prospect Lefferts Gardens": "PLG",
 	"Bedford-Stuyvesant": "Bed-Stuy", "Broadway Junction": "Broadway Jct.",
 	"Prospect Heights": "Prospect Hts.", "Crown Heights": "Crown Hts.",
 	"East Flatbush": "E. Flatbush", "Dyker Heights": "Dyker Hts.",
