@@ -19,6 +19,7 @@ A train-route-building board game set in New York City neighborhoods. You play a
 - `core/bot.gd`: bot AI and the bot levels (easy, regular, medium, hard). Regular is the original bot and is what a player without a `level` key plays; the others are in `core/bot_levels.gd`. The setup screen's pick is saved as `[player] bot_level`.
 - `tools/compare_bot_levels.gd`: plays the levels against each other headless and prints win rates (`godot --headless --script tools/compare_bot_levels.gd -- --seeds=20`).
 - `core/high_score.gd`: leaderboard and screen time, saved in `user://highscore.cfg` (`ConfigFile`): `[player]` name, `[stats]` total seconds plus a log of `[unix time, seconds]` per game (kept 30 days), `[board]` top 10 per number of bots. Unfinished games are logged too.
+- `core/play_nudges.gd`: break nudges by today's play time: quiet notes at 20, 40 and 55 minutes, then a break screen at 60, 75 and 90 minutes and every 15 minutes after, whose "Keep playing" waits a little longer each time (up to 20 seconds). The latest nudge shown today is saved in `[nudges]` of `user://highscore.cfg`, so a reload doesn't repeat it.
 - `core/saved_game.gd`: the game in progress, in `user://savegame.dat`, so it survives the phone dropping the page.
 - `scenes/main.gd`, `scenes/map_view.gd`: the UI. The new-game screen (`_build_setup`) has a light and a dark look (`LOOKS`, saved as `[settings] look`), drawn over `scenes/setup_backdrop.gd`, with the logo drawn by `scenes/rails_logo.gd` (no box around it). Hold a bot chip there to change the bot level.
 

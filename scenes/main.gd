@@ -20,9 +20,10 @@ var overlay: Control = null
 var dialog_scroll: ScrollContainer
 var ticket_overlay: Control = null  # the ticket picker lives apart from `overlay`, so the menu can open over it without losing your choices
 var busy := false
-const BREAK_HOURS := [1, 2, 3]  # the break reminder appears when today's play (since midnight) reaches each of these
-const BREAK_REPEAT := 600  # past the last of those, again for every 10 more minutes played
-var next_break_at := -1  # the 24-hour play total, in seconds, that brings the next reminder; worked out at the first check
+var nudge_shown := -1  # today's play, in seconds, at the latest break nudge shown (PlayNudges); read at the first check
+var nudge_day := ""  # the day nudge_shown belongs to, so a new day starts the nudges over
+var nudge_note: PanelContainer  # the quiet note at the top of the screen, made the first time one is shown
+var nudge_tween: Tween
 var break_check := 0.0
 var bar_height := 0.0  # tallest the bottom bar has been
 var game_started_msec := 0  # when the current game began, for the leaderboard time
@@ -114,26 +115,26 @@ func _log_unfinished_game() -> void:
 	_save_game()  # so a resumed game doesn't bring the logged time back
 
 
-# The next total that brings a reminder: the next whole hour in BREAK_HOURS, or 10 minutes further on once past them.
-func _break_mark_after(total: int) -> int:
-	for h in BREAK_HOURS:
-		if total < h * 3600:
-			return h * 3600
-	return total + BREAK_REPEAT
-
-
-# Checked once a second. Reopening the app doesn't reset anything, because the total comes from the saved log.
+# Checked once a second. Reopening the app doesn't reset anything: the total comes from the saved log, and the latest
+# nudge shown today is saved too, so a reload doesn't show it again.
 func _process(delta: float) -> void:
 	break_check += delta
 	if break_check < 1.0:
 		return
 	break_check = 0.0
-	var total := _today_seconds()
-	if next_break_at < 0:  # first check since launch: skip hours already passed, but already past 3 hours means one is due now
-		next_break_at = total if total >= BREAK_HOURS[-1] * 3600 else _break_mark_after(total)
-	if total >= next_break_at and overlay == null:  # an open dialog makes it wait its turn
-		next_break_at = _break_mark_after(total)
-		_show_break_reminder()
+	var today := Time.get_date_string_from_system()
+	if nudge_shown < 0 or today != nudge_day:
+		nudge_shown = PlayNudges.shown_today()
+		nudge_day = today
+	var nudge := PlayNudges.due(_today_seconds(), nudge_shown)
+	if nudge.is_empty() or overlay != null:  # an open dialog makes it wait its turn
+		return
+	nudge_shown = nudge.at
+	PlayNudges.set_shown(nudge.at)
+	if nudge.kind == PlayNudges.QUIET:
+		_show_quiet_nudge(PlayNudges.quiet_text(nudge))
+	else:
+		_show_break_reminder(nudge)
 
 
 func _ready() -> void:
@@ -1326,25 +1327,100 @@ func _quit_app() -> void:
 	box.add_child(back)
 
 
-func _show_break_reminder() -> void:
-	var box := _open_overlay()
-	dialog_rebuild = _show_break_reminder
-	var msg := Label.new()
-	msg.text = "hey! you have been playing this for a long time! take a break from your phone!"
-	msg.add_theme_font_size_override("font_size", 22 if compact else 28)
-	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	msg.custom_minimum_size.x = minf(560.0, last_dp.x - 80.0) if compact else 560.0
-	box.add_child(msg)
-	var time := Label.new()
-	time.text = "Time played today: %s" % HighScore.format_time(_today_seconds())
-	time.add_theme_font_size_override("font_size", 20 if compact else 24)
-	box.add_child(time)
+# A gentle note at the top of the screen that fades on its own. It never blocks a tap.
+func _show_quiet_nudge(text: String) -> void:
+	if nudge_note == null:
+		nudge_note = PanelContainer.new()
+		var style := _panel_style(Color("1f3a5a", 0.95))
+		style.set_border_width_all(1)
+		style.border_color = Color(1, 1, 1, 0.25)
+		nudge_note.add_theme_stylebox_override("panel", style)
+		nudge_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(nudge_note)
+		var label := Label.new()
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		nudge_note.add_child(label)
+	var label: Label = nudge_note.get_child(0)
+	label.text = text
+	label.add_theme_font_size_override("font_size", 15 if compact else 18)  # one short line, so it fits a phone held sideways
+	nudge_note.reset_size()  # fit the new text
+	nudge_note.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE)
+	nudge_note.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	nudge_note.offset_top = _inset().x + 14
+	move_child(nudge_note, -1)  # above the board and the buttons
+	nudge_note.visible = true
+	nudge_note.modulate.a = 0.0
+	if nudge_tween != null:
+		nudge_tween.kill()
+	nudge_tween = create_tween()
+	nudge_tween.tween_property(nudge_note, "modulate:a", 1.0, 0.6)
+	nudge_tween.tween_interval(6.0)
+	nudge_tween.tween_property(nudge_note, "modulate:a", 0.0, 1.0)
+	nudge_tween.tween_callback(nudge_note.hide)
+
+
+# From an hour of play today: a break screen. "Take a break" saves and leaves; "Keep playing" waits a few seconds
+# the later it gets (PlayNudges), so carrying on is a choice rather than a reflex.
+func _show_break_reminder(nudge: Dictionary) -> void:
+	var box := _open_overlay(true)
+	dialog_rebuild = _show_break_reminder.bind(nudge)
+	var title := Label.new()
+	title.text = PlayNudges.break_title(nudge)
+	title.add_theme_font_size_override("font_size", 22 if compact else 28)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.custom_minimum_size.x = minf(560.0, last_dp.x - 80.0) if compact else 560.0
+	box.add_child(title)
+	box.add_child(_section(PlayNudges.break_text(nudge)))
 	box.add_child(_suggestion())
-	var ok := Button.new()
-	ok.text = "OK"
-	ok.custom_minimum_size = Vector2(0, 44)
-	ok.pressed.connect(_close_overlay)
-	box.add_child(ok)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var rest := Button.new()
+	rest.text = "Take a break"
+	rest.custom_minimum_size = Vector2(200, 48)
+	_tint_button(rest, Color("2e7d32"))
+	rest.pressed.connect(_take_break)
+	row.add_child(rest)
+	var keep := Button.new()
+	keep.custom_minimum_size = Vector2(200, 48)
+	keep.pressed.connect(_close_overlay)
+	row.add_child(keep)
+	box.add_child(row)
+	_allow_dialog_swipe(box)
+	for left in range(int(nudge.wait), -1, -1):
+		if not is_instance_valid(keep):
+			return
+		keep.text = "Keep playing (%d)" % left if left > 0 else "Keep playing"
+		keep.disabled = left > 0
+		if left > 0:
+			await get_tree().create_timer(1.0).timeout
+
+
+# Saves the game and leaves, like Quit. A web page can't close itself, so there it shows a resting screen instead.
+func _take_break() -> void:
+	_log_unfinished_game()  # banks today's play and saves the game, so nothing is lost
+	if not OS.has_feature("web"):
+		get_tree().quit()
+		return
+	JavaScriptBridge.eval("window.close()")
+	_show_on_break()
+
+
+func _show_on_break() -> void:
+	var box := _open_overlay()
+	dialog_rebuild = _show_on_break
+	var title := Label.new()
+	title.text = "Enjoy your break!"
+	title.add_theme_font_size_override("font_size", 24)
+	box.add_child(title)
+	box.add_child(_section("Your game is saved. You can close this app now, and it will pick up right where you left off."))
+	box.add_child(_suggestion())
+	var back := Button.new()
+	back.text = "Back to the game"
+	back.custom_minimum_size = Vector2(0, 44)
+	back.pressed.connect(func() -> void:
+		game_started_msec = Time.get_ticks_msec()  # time on this screen was a break, not play
+		_close_overlay())
+	box.add_child(back)
 
 
 # What to do next, in big type: the screen after a game and the leaderboard end on it.
