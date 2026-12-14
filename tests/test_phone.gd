@@ -56,6 +56,27 @@ func phone_at(screen: Vector2i) -> void:
 	m._apply_layout()
 	var tag := "%dx%d: " % [screen.x, screen.y]
 	check(m.compact, tag + "a phone-sized window uses the phone layout")
+	# The new-game screen: the original board first and picked, no Classic maps or Use random tickets
+	# buttons, and holding a bot changes how good the bots are.
+	check(m.setup_board == MapData.NYC, tag + "a new player starts on the original New York City board")
+	m._build_setup()
+	await frames(2)
+	var pickers: Array = m.overlay.find_children("*", "OptionButton", true, false)
+	check(pickers.size() == 1 and pickers[0].get_item_metadata(0) == MapData.NYC and pickers[0].selected == 0, tag + "one Board dropdown, New York City first and picked")
+	var setup_buttons: Array = m.overlay.find_children("*", "Button", true, false)
+	check(setup_buttons.all(func(b: Button) -> bool: return b.text != "Use random tickets" and not b.text.begins_with("Classic")), tag + "no Classic maps or Use random tickets buttons")
+	var chips_found: Array = setup_buttons.filter(func(b: Button) -> bool: return b.text.contains("●"))
+	check(chips_found.size() == m.setup_bots, tag + "one chip per bot")
+	if not chips_found.is_empty():
+		var level_before: String = m.setup_bot_level
+		var hold := InputEventMouseButton.new()
+		hold.button_index = MOUSE_BUTTON_LEFT
+		hold.pressed = true
+		chips_found[0].gui_input.emit(hold)
+		await create_timer(0.7).timeout
+		check(m.setup_bot_level != level_before, tag + "holding a bot changes the bot level")
+		m.setup_bot_level = level_before
+	m._close_overlay()
 	m.setup_bots = 1
 	m.setup_board = MapData.NYC
 	m._start_game()
