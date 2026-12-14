@@ -556,5 +556,76 @@ func _init() -> void:
 	bad.current = 9
 	check(NetCodec.game_from({"game": bad}) == null, "a game whose current player doesn't exist is refused")
 
+	# Saves from older builds still load after an update
+	var v1 := sg.to_dict()  # a version 1 save had no claimed_routes
+	_write_save({"version": 1, "game": v1, "extra": {}})
+	loaded = SavedGame.load_game()
+	check(not loaded.is_empty() and loaded.game.claimed == sg.claimed, "a version 1 save still loads with its claims")
+	# Brooklyn before PLG: adding a neighborhood renumbered the routes, so old route numbers must be read against the old map
+	var old_routes := MapData._build_routes(SaveMigration.BROOKLYN_CITIES_V1, 330.0, 46.0, 6)
+	var bk := GameState.new(["A", "B"], 3, false, MapData.BROOKLYN)
+	check(old_routes.size() != bk.board.routes.size() or old_routes != bk.board.routes, "PLG changed Brooklyn's route list")
+	var old_claims := {}
+	var want := []
+	for pass_bh in [true, false]:  # routes at Brooklyn Heights first, then a few others
+		for i in old_routes.size():
+			var r: Dictionary = old_routes[i]
+			var at_bh: bool = r.a == "Brooklyn Heights" or r.b == "Brooklyn Heights"
+			if at_bh == pass_bh and not old_claims.has(i) and want.size() < 6 and (pass_bh or i % 4 == 1):
+				old_claims[i] = want.size() % 2
+				want.append([SaveMigration.rename(r.a), SaveMigration.rename(r.b), old_claims[i]])
+	var bd := bk.to_dict()
+	bd.claimed = old_claims
+	for list in [bd.ticket_deck, bd.pending_tickets, bd.players[0].tickets, bd.players[1].tickets]:
+		for j in range(list.size() - 1, -1, -1):
+			var t: Dictionary = list[j]
+			if t.a == "Prospect Lefferts Gardens" or t.b == "Prospect Lefferts Gardens":
+				list.remove_at(j)  # PLG didn't exist yet
+				continue
+			for k in ["a", "b"]:
+				if t[k] == "BK Heights":
+					t[k] = "Brooklyn Heights"
+	var bh_found := false
+	for t in bd.ticket_deck + bd.pending_tickets + bd.players[0].tickets + bd.players[1].tickets:
+		bh_found = bh_found or t.a == "Brooklyn Heights" or t.b == "Brooklyn Heights"
+	check(bh_found, "an old Brooklyn save names Brooklyn Heights somewhere")
+	_write_save({"version": 1, "game": bd, "extra": {}})
+	loaded = SavedGame.load_game()
+	check(not loaded.is_empty(), "an old Brooklyn save (before PLG) still loads")
+	if not loaded.is_empty():
+		var lg: GameState = loaded.game
+		check(lg.claimed.size() == want.size(), "every old claim is kept")
+		for w in want:
+			var found := -1
+			for i in lg.board.routes.size():
+				var r: Dictionary = lg.board.routes[i]
+				if (r.a == w[0] and r.b == w[1]) or (r.a == w[1] and r.b == w[0]):
+					found = i
+			check(found >= 0 and lg.claimed.get(found, -1) == w[2], "old claim %s-%s lands on the same route today" % [w[0], w[1]])
+		for t in lg.ticket_deck + lg.pending_tickets + lg.players[0].tickets + lg.players[1].tickets:
+			check(lg.board.cities.has(t.a) and lg.board.cities.has(t.b), "every ticket names a neighborhood on today's map")
+		for i in 8:
+			lg.phase = "play" if lg.phase == "setup" else lg.phase
+			Bot.take_turn(lg)  # and it plays on
+		# a migrated game saves as version 2 and round-trips
+		SavedGame.save(lg, {})
+		var again := SavedGame.load_game()
+		check(not again.is_empty() and again.game.claimed == lg.claimed, "a migrated game saves and loads again")
+	# a version 2 save whose claimed route no longer exists isn't resumed, and the player is told
+	var gone := sg.to_dict()
+	gone["claimed_routes"] = [["Atlantis", "Harlem", 0]]
+	_write_save({"version": 2, "game": gone, "extra": {}})
+	check(SavedGame.load_game().is_empty() and SavedGame.dropped_old_game, "a save that can't be matched to today's map is dropped safely")
+	check(not FileAccess.file_exists(SavedGame.path), "the unusable save is cleared")
+	_write_save({"version": 99, "game": sg.to_dict(), "extra": {}})
+	check(SavedGame.load_game().is_empty() and FileAccess.file_exists(SavedGame.path), "a save from a newer build is left alone")
+	SavedGame.clear()
+
 	print("tests done, failures: ", failures)
 	quit(1 if failures > 0 else 0)
+
+
+func _write_save(data: Dictionary) -> void:
+	var f := FileAccess.open(SavedGame.path, FileAccess.WRITE)
+	f.store_var(data)
+	f.close()

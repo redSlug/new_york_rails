@@ -20,7 +20,8 @@ A train-route-building board game set in New York City neighborhoods. You play a
 - `tools/compare_bot_levels.gd`: plays the levels against each other headless and prints win rates (`godot --headless --script tools/compare_bot_levels.gd -- --seeds=20`).
 - `core/high_score.gd`: leaderboard and screen time, saved in `user://highscore.cfg` (`ConfigFile`): `[player]` name, `[stats]` total seconds plus a log of `[unix time, seconds]` per game (kept 30 days), `[board]` top 10 per number of bots. Unfinished games are logged too.
 - `core/play_nudges.gd`: break nudges by today's play time: quiet notes at 20, 40 and 55 minutes, then a break screen at 60, 75 and 90 minutes and every 15 minutes after, whose "Keep playing" waits a little longer each time (up to 20 seconds). The latest nudge shown today is saved in `[nudges]` of `user://highscore.cfg`, so a reload doesn't repeat it.
-- `core/saved_game.gd`: the game in progress, in `user://savegame.dat`, so it survives the phone dropping the page.
+- `core/saved_game.gd`: the game in progress, in `user://savegame.dat`, so it survives the phone dropping the page. It also keeps the two ends of each claimed route, so a save from an older build still loads after a map changes.
+- `core/save_migration.gd`: matches an older save up with today's maps. When you add, move or rename a neighborhood on an existing board, add old names to `RENAMED_CITIES`; saves from before version 2 also need the board's old city table there (see `BROOKLYN_CITIES_V1`), because they only kept route numbers.
 - `scenes/main.gd`, `scenes/map_view.gd`: the UI. The new-game screen (`_build_setup`) has a light and a dark look (`LOOKS`, saved as `[settings] look`), drawn over `scenes/setup_backdrop.gd`, with the logo drawn by `scenes/rails_logo.gd` (no box around it). Hold a bot chip there to change the bot level.
 
 ## Phone / web
@@ -31,14 +32,11 @@ A train-route-building board game set in New York City neighborhoods. You play a
 - The web version keeps scores and screen time per browser.
 - Online play with a friend (web only): "Invite a friend" on the new-game screen gives a link (`?room=CODE`); opening it joins the game straight away. `tools/web/net.js` does the connection with PeerJS (vendored `tools/web/peerjs.min.js`, 1.5.4, MIT): PeerJS's free public server introduces the two browsers, then they talk directly over WebRTC. `scenes/online.gd` is the Godot side, `core/net_codec.gd` the message format. The host's browser plays any bots; after every move the mover sends the whole game (`GameState.to_dict`), so there's no move-by-move protocol to keep in step. Online games aren't saved or put on the leaderboard.
 - TURN relay for players on strict networks: Metered (metered.ca, free plan), the same as the Tiles app. The deploy workflow passes the `TURN_SERVER_USERNAME` and `TURN_SERVER_CREDENTIAL` repo secrets to `tools/export_web.sh`, which writes them into `web/net.js`. Without them online play still works on most networks.
+- Updates reach installed copies by themselves. The service worker asks the network first, so a fresh launch always gets the newest deploy. For a copy the phone keeps open in memory, `scenes/update_check.gd` compares `version.json` (written by `tools/export_web.sh`) with `Version.BUILD`: between games it reloads into the new build when the app is opened or brought back, and otherwise the new-game and game-over screens show a "New version ready" button. It never reloads mid-game.
 
 ## Not implemented yet
 
 Double routes, undo, sound, and visual polish.
-
-## To do
-
-- Cache-busting web deploys: give each exported build new file names so browsers never show a stale copy (right now a hard refresh may be needed after an update).
 
 ## Nice to have
 
