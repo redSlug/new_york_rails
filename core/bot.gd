@@ -1,15 +1,36 @@
 class_name Bot
 extends RefCounted
 
+## Bot levels. A bot's level is stored on its player as "level"; players without one play REGULAR,
+## the original bot.
+const EASY := "easy"
+const REGULAR := "regular"
+const MEDIUM := "medium"
+const HARD := "hard"
+const LEVELS := [EASY, REGULAR, MEDIUM, HARD]  # weakest to strongest
+const LEVEL_NAMES := {EASY: "Easy", REGULAR: "Regular", MEDIUM: "Medium", HARD: "Hard"}
+
 ## What the last take_turn did, as data the UI can show: {"kind": "up", "color"} (took a face-up card),
 ## {"kind": "down"} (drew blind), {"kind": "claim", "a", "b", "points"}, {"kind": "tickets", "kept"} or {"kind": "pass"}.
 static var last_event := {}
+
+
+static func level_of(g: GameState, pi: int) -> String:
+	var level = g.players[pi].get("level", REGULAR)
+	return level if level in LEVELS else REGULAR
 
 
 # Plays one action for the current player and returns a description of it.
 static func take_turn(g: GameState) -> String:
 	last_event = {"kind": "pass"}
 	var pi: int = g.current
+	match level_of(g, pi):
+		EASY:
+			return BotLevels.easy_turn(g, pi)
+		MEDIUM:
+			return BotLevels.smart_turn(g, pi, false)
+		HARD:
+			return BotLevels.smart_turn(g, pi, true)
 	if not g.pending_tickets.is_empty():
 		return _keep_tickets(g, pi)
 
