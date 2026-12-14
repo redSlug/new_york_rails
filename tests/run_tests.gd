@@ -212,10 +212,53 @@ func test_extra_boards() -> void:
 			"a six-train claim pays 15 points and spends six trains")
 
 
+# Break nudges: gentle notes first, then break screens whose "Keep playing" waits longer, never repeated after a reload.
+func test_play_nudges() -> void:
+	check(PlayNudges.due(19 * 60, 0).is_empty(), "no nudge before 20 minutes")
+	var first := PlayNudges.due(20 * 60, 0)
+	check(first.kind == PlayNudges.QUIET and first.at == 20 * 60, "a quiet note at 20 minutes")
+	check(PlayNudges.due(25 * 60, 20 * 60).is_empty(), "a nudge already shown isn't shown again")
+	var hour := PlayNudges.due(60 * 60, 55 * 60)
+	check(hour.kind == PlayNudges.BREAK and hour.wait == 0, "a break screen at an hour, Keep playing right away")
+	check(PlayNudges.due(70 * 60, 20 * 60).at == 60 * 60, "after a long gap only the latest passed nudge shows")
+	var waits := []
+	var at := 0
+	for i in 12:
+		var m := PlayNudges.mark(i)
+		check(m.at > at, "nudges come in order")
+		at = m.at
+		if m.kind == PlayNudges.BREAK:
+			waits.append(m.wait)
+	check(PlayNudges.mark(6).at == 105 * 60 and PlayNudges.mark(6).kind == PlayNudges.BREAK, "past 90 minutes, a break screen every 15 minutes")
+	for i in range(1, waits.size()):
+		check(waits[i] >= waits[i - 1] and waits[i] <= PlayNudges.MAX_WAIT, "Keep playing waits a little longer each time, up to a limit")
+	check(waits[-1] == PlayNudges.MAX_WAIT, "the wait reaches its limit")
+	check(PlayNudges.say_time(3600) == "an hour" and PlayNudges.say_time(75 * 60) == "an hour and 15 minutes"
+		and PlayNudges.say_time(2 * 3600) == "2 hours", "times read naturally")
+	check(PlayNudges.quiet_text(first) != "" and PlayNudges.break_text(hour) != "" and PlayNudges.break_title(hour) == "You've played for an hour today", "nudges have words")
+	var real_path := HighScore.path
+	HighScore.path = "user://test_nudges.cfg"
+	DirAccess.remove_absolute(HighScore.path)
+	check(PlayNudges.shown_today() == 0, "nothing shown yet today")
+	HighScore.save_name("Pat")
+	PlayNudges.set_shown(40 * 60)
+	check(PlayNudges.shown_today() == 40 * 60, "the latest nudge shown survives a reload")
+	HighScore.log_time(30)
+	check(HighScore.saved_name() == "Pat" and PlayNudges.shown_today() == 40 * 60, "nudges and screen time share the file without losing each other")
+	var cfg := ConfigFile.new()
+	cfg.load(HighScore.path)
+	cfg.set_value("nudges", "day", "2000-01-01")
+	cfg.save(HighScore.path)
+	check(PlayNudges.shown_today() == 0, "a new day starts the nudges over")
+	DirAccess.remove_absolute(HighScore.path)
+	HighScore.path = real_path
+
+
 func _init() -> void:
 	for board_id in MapData.BOARDS:
 		test_board_geometry(board_id)
 	test_extra_boards()
+	test_play_nudges()
 	var g0 := GameState.new(["A", "B", "C", "D", "E"], 1)
 
 	# Setup phase deals tickets in order
