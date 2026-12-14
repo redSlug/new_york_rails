@@ -15,7 +15,8 @@ A train-route-building board game set in New York City neighborhoods. You play a
 
 - `core/map_data.gd`: neighborhoods on a subway-map-style schematic grid, and tickets. Routes are generated so they never cross or overlap; tests enforce it.
 - `core/game_state.gd`: the rules engine. No UI code.
-- `core/bot.gd`: bot AI.
+- `core/bot.gd`: bot AI and the bot levels (easy, regular, medium, hard). Regular is the original bot and is what a player without a `level` key plays; the others are in `core/bot_levels.gd`. The setup screen's pick is saved as `[player] bot_level`.
+- `tools/compare_bot_levels.gd`: plays the levels against each other headless and prints win rates (`godot --headless --script tools/compare_bot_levels.gd -- --seeds=20`).
 - `core/high_score.gd`: leaderboard and screen time, saved in `user://highscore.cfg` (`ConfigFile`): `[player]` name, `[stats]` total seconds plus a log of `[unix time, seconds]` per game (kept 30 days), `[board]` top 10 per number of bots. Unfinished games are logged too.
 - `core/saved_game.gd`: the game in progress, in `user://savegame.dat`, so it survives the phone dropping the page.
 - `scenes/main.gd`, `scenes/map_view.gd`: the UI.
