@@ -85,6 +85,7 @@ var net_status := ""  # the line the invite / joining dialog shows
 var net_typed := ""  # what's in the "Join with a code" box, kept across rebuilds
 var net_screen := ""  # "invite" or "joining" while that dialog is up
 var net_bots := 0  # bots in an online game, besides the two of you
+var update_check: UpdateCheck  # web: notices a newer deploy while the app stays open
 
 
 # Seconds of the game in progress, which is not in the saved log until it ends or is left.
@@ -149,6 +150,9 @@ func _ready() -> void:
 	add_child(poll)
 	poll.start()
 	_apply_layout()
+	update_check = UpdateCheck.new()
+	update_check.update_found.connect(_on_update_found)
+	add_child(update_check)
 	online = Online.new()
 	add_child(online)
 	online.opened.connect(_on_net_opened)
@@ -768,6 +772,36 @@ func _show_about() -> void:
 		_on_tap(node, go_back)
 
 
+# Web: a newer build was deployed while the app was open. Between games, and right after the app was opened or
+# brought back, it reloads into the new build by itself. Otherwise it never interrupts: the new-game screen and
+# the game-over screen offer a button, and the next time the app starts it's the new build anyway.
+func _on_update_found(came_back: bool) -> void:
+	var between_games := (g == null or g.phase == "over") and not net_on and net_screen == ""  # never while linked to a friend
+	if came_back and between_games and (overlay == null or dialog_rebuild == _build_setup):
+		_apply_update()
+		return
+	if overlay != null and (dialog_rebuild == _build_setup or dialog_rebuild == _show_game_over):
+		dialog_rebuild.call()  # redraw it with the update button
+
+
+func _update_button() -> Button:
+	var b := Button.new()
+	b.text = "✦ New version ready, tap to update"
+	b.tooltip_text = "Your scores and settings are kept"
+	b.custom_minimum_size = Vector2(0, 44)
+	_tint_button(b, Color("2e7d32"))
+	b.pressed.connect(func() -> void:
+		b.text = "Updating…"
+		b.disabled = true
+		_apply_update())
+	return b
+
+
+func _apply_update() -> void:
+	update_check.mark_tried()
+	_reload_latest()
+
+
 # Web only: refetch the game's files past every cache, remove the service worker and its stored copies
 # (the big engine file is kept, it only changes with the Godot version), then reload the page.
 func _reload_latest() -> void:
@@ -920,6 +954,12 @@ func _build_setup() -> void:
 		exit_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		exit_button.pressed.connect(_quit_app)
 		top.add_child(exit_button)
+	if update_check != null and update_check.is_ready():
+		box.add_child(_update_button())
+	if SavedGame.dropped_old_game:
+		var note := _section("Your last game was on an older version of this map, so it couldn't be picked up again. Sorry!")
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(note)
 
 	var narrow := _narrow_setup()
 	var columns: BoxContainer = VBoxContainer.new() if narrow else HBoxContainer.new()
@@ -1531,6 +1571,7 @@ func _start_game(friend: Dictionary = {}) -> void:
 	var best_opening := setup_route_preview != null
 	var seed_value := setup_route_preview.rng.seed if best_opening else randi()
 	g = GameState.new(names, seed_value, best_opening, setup_board)
+	SavedGame.dropped_old_game = false
 	for i in range(2 if with_friend else 1, g.players.size()):  # the bots; online, seat 1 is your friend
 		g.players[i]["level"] = setup_bot_level
 	setup_route_preview = null
@@ -2578,6 +2619,8 @@ func _show_game_over() -> void:
 		box.add_child(l)
 		rank += 1
 	box.add_child(_suggestion())
+	if update_check != null and update_check.is_ready():
+		box.add_child(_update_button())
 	var has_fanfare := human_won and win_style != "off"
 	var actions := GridContainer.new()
 	actions.columns = 3 if has_fanfare else 2

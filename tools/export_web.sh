@@ -7,7 +7,7 @@ NAME="NY Rails"
 mkdir -p web
 godot --headless --path . --export-release Web web/index.html
 ENGINE_VERSION="$(godot --version | cut -d. -f1-3)" python3 - "$NAME" <<'PY'
-import json, os, sys
+import json, os, re, sys
 name = sys.argv[1]
 engine_version = os.environ["ENGINE_VERSION"]
 # Android: the manifest's short_name is the label under the icon
@@ -28,7 +28,9 @@ html = html.replace(marker, tags + marker, 1)
 # environment (GitHub secrets in the deploy workflow), the way the Tiles app does it; without it, play still works on
 # most networks, just with no relay to fall back on.
 assert "</head>" in html
-html = html.replace("</head>", '\t<script src="peerjs.min.js"></script>\n\t\t<script src="net.js"></script>\n\t</head>', 1)
+# ?v=build: the service worker leaves these two to the browser's own cache, so name the build to get the matching copy
+build = re.search(r'const BUILD := "(.*)"', open("core/version.gd").read()).group(1)
+html = html.replace("</head>", '\t<script src="peerjs.min.js?v=%s"></script>\n\t\t<script src="net.js?v=%s"></script>\n\t</head>' % (build, build), 1)
 with open("web/index.html", "w") as f:
     f.write(html)
 import shutil
@@ -79,4 +81,8 @@ patch("const CACHE_PREFIX =", "const ENGINE_VERSION = '%s';  // patched\nconst C
 with open("web/index.service.worker.js", "w") as f:
     f.write(sw)
 PY
+# version.json: the build that was just exported, which a running copy of the game checks to notice a newer
+# deploy (scenes/update_check.gd). The service worker never caches it.
+BUILD="$(sed -n 's/^const BUILD := "\(.*\)"/\1/p' core/version.gd)"
+printf '{"build":"%s"}\n' "$BUILD" > web/version.json
 touch web/.nojekyll
