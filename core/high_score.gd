@@ -36,6 +36,18 @@ static func set_look(val: String) -> void:
 	cfg.save(path)
 
 
+## How claimed routes are drawn: an index into ClaimArt.STYLES ("Big cars" by default).
+static func train_style() -> int:
+	var val := int(_load().get_value("settings", "train_style", 0))
+	return val if val >= 0 and val < ClaimArt.STYLES.size() else 0
+
+
+static func set_train_style(style: int) -> void:
+	var cfg := _load()
+	cfg.set_value("settings", "train_style", style if style >= 0 and style < ClaimArt.STYLES.size() else 0)
+	cfg.save(path)
+
+
 static func set_route_celebration(style: String) -> void:
 	var cfg := _load()
 	cfg.set_value("settings", "route_celebration", style if ROUTE_EFFECTS.has(style) else "confetti")
