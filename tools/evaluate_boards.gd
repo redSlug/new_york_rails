@@ -21,7 +21,7 @@ func _initialize() -> void:
 			quit(2)
 			return
 	if seeds < 1 or (selected_board != "" and not MapData.BOARDS.has(selected_board)) or opening not in ["", "random", "assisted"]:
-		push_error("Use --seeds=N, --board=nyc|manhattan|ny_state|brooklyn, or --opening=random|assisted.")
+		push_error("Use --seeds=N, --board=" + "|".join(MapData.BOARDS.keys()) + ", or --opening=random|assisted.")
 		quit(2)
 		return
 

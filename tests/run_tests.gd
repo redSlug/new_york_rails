@@ -103,7 +103,23 @@ func test_board_geometry(board_id: String) -> void:
 		check(r.length >= 1 and r.length <= 6, "route length in range")
 		total += r.length
 	print(board_id, " cities: ", cities.size(), "  routes: ", routes.size(), "  total length: ", total)
-	# Readability: cities spaced apart, routes never cross, touch, or run alongside each other
+	if board_id == MapData.SUBWAY:
+		test_subway_track(board)
+	else:
+		test_straight_routes(board)
+	var names: Array = cities.keys()
+	var game := GameState.new(["A", "B", "C", "D", "E"], 1, false, board_id)
+	for c in cities:
+		check(game.plan_path(-1, names[0], c).cost >= 0, "%s reachable" % c)
+	for t in board.tickets:
+		check(cities.has(t[0]) and cities.has(t[1]), "ticket cities exist")
+	check(game.ticket_deck.size() + game.pending_tickets.size() >= 21, "enough tickets survive the length filter")
+
+
+# Readability: cities spaced apart, routes never cross, touch, or run alongside each other
+func test_straight_routes(board: Dictionary) -> void:
+	var cities: Dictionary = board.cities
+	var routes: Array = board.routes
 	var names: Array = cities.keys()
 	var min_space := INF
 	for i in names.size():
@@ -127,16 +143,39 @@ func test_board_geometry(board_id: String) -> void:
 				var d1: Vector2 = (pb if shared[0] == x.a else pa) - sp
 				var d2: Vector2 = (qb if shared[0] == y.a else qa) - sp
 				check(absf(d1.angle_to(d2)) >= 0.6, "%s-%s overlaps %s-%s at %s" % [x.a, x.b, y.a, y.b, shared[0]])
-	var game := GameState.new(["A", "B", "C", "D", "E"], 1, false, board_id)
-	for c in cities:
-		check(game.plan_path(-1, names[0], c).cost >= 0, "%s reachable" % c)
-	for t in board.tickets:
-		check(cities.has(t[0]) and cities.has(t[1]), "ticket cities exist")
-	check(game.ticket_deck.size() + game.pending_tickets.size() >= 21, "enough tickets survive the length filter")
+
+
+# The subway follows the real track, which does cross itself (on different levels), so it gets its own checks:
+# every station is on the map once, stations sit apart, and the stops you build between have room for a name.
+func test_subway_track(board: Dictionary) -> void:
+	var cities: Dictionary = board.cities
+	var stations := cities.size()
+	var points: Array = cities.values()
+	for r in board.routes:
+		check(r.path.size() == r.stops.size() + 2, "%s-%s has a track point for every station" % [r.a, r.b])
+		check(r.path[0] == cities[r.a] and r.path[r.path.size() - 1] == cities[r.b], "%s-%s track starts and ends at its stops" % [r.a, r.b])
+		check(MapData.colors_of(board).has(r.color) or r.color == "gray", "%s-%s has a subway card color" % [r.a, r.b])
+		stations += r.stops.size()
+		for k in r.stops.size():
+			points.append(r.path[k + 1])
+	check(stations == 444, "all 444 station complexes are on the map (found %d)" % stations)
+	var closest := INF
+	for i in points.size():
+		for j in range(i + 1, points.size()):
+			closest = minf(closest, points[i].distance_to(points[j]))
+	check(closest >= 9.0, "stations at least 9 map units apart (closest: %.1f)" % closest)
+	var names: Array = cities.keys()
+	var hub_space := INF
+	for i in names.size():
+		for j in range(i + 1, names.size()):
+			hub_space = minf(hub_space, cities[names[i]].distance_to(cities[names[j]]))
+	check(hub_space >= 20.0, "stops at least 20 map units apart (closest: %.1f)" % hub_space)
+	for name in board.major:
+		check(cities.has(name), "%s is a stop" % name)
 
 
 func test_extra_boards() -> void:
-	for board_id in [MapData.MANHATTAN, MapData.STATE, MapData.BROOKLYN]:
+	for board_id in [MapData.MANHATTAN, MapData.STATE, MapData.BROOKLYN, MapData.SUBWAY]:
 		var game := GameState.new(["A", "B", "C", "D", "E"], 17, true, board_id)
 		var original_offer := game.pending_tickets.duplicate(true)
 		check(GameState.new(["A", "B"], 17, true, board_id).pending_tickets == original_offer,
