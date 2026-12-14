@@ -42,6 +42,17 @@ static func set_win_celebration(style: String) -> void:
 	cfg.save(path)
 
 
+## One-time hints: true once the tip called `id` has been shown.
+static func seen_tip(id: String) -> bool:
+	return bool(_load().get_value("tips", id, false))
+
+
+static func mark_tip(id: String) -> void:
+	var cfg := _load()
+	cfg.set_value("tips", id, true)
+	cfg.save(path)
+
+
 ## The name the player last used, so the start screen can prefill it.
 static func saved_name() -> String:
 	return _load().get_value("player", "name", "")

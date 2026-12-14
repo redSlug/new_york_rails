@@ -24,8 +24,23 @@ tags = '<meta name="apple-mobile-web-app-title" content="%s">\n\t\t<meta name="a
 marker = "<title>"
 assert marker in html
 html = html.replace(marker, tags + marker, 1)
+# Online play (tools/web/net.js) runs as plain page scripts next to the engine. The TURN relay login comes from the
+# environment (GitHub secrets in the deploy workflow), the way the Tiles app does it; without it, play still works on
+# most networks, just with no relay to fall back on.
+assert "</head>" in html
+html = html.replace("</head>", '\t<script src="peerjs.min.js"></script>\n\t\t<script src="net.js"></script>\n\t</head>', 1)
 with open("web/index.html", "w") as f:
     f.write(html)
+import shutil
+shutil.copy("tools/web/peerjs.min.js", "web/peerjs.min.js")
+with open("tools/web/net.js") as f:
+    net = f.read()
+for key in ["TURN_USERNAME", "TURN_CREDENTIAL"]:
+    value = os.environ.get(key, "")
+    assert "'" not in value and "\\" not in value and "\n" not in value, key + " has a character that can't go in the script"
+    net = net.replace("'__%s__'" % key, "'%s'" % value, 1)
+with open("web/net.js", "w") as f:
+    f.write(net)
 # Godot's service worker serves its cached game files first, so an installed app keeps running an old
 # build until every window is closed. Make it ask the network first (revalidating, so an unchanged
 # file costs only a 304) and use the cache only when offline; and let a new worker take over at once.

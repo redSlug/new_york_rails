@@ -1,6 +1,6 @@
 extends Control
 
-const HUMAN := 0
+var HUMAN := 0  # your seat: 0, or 1 when you joined a friend's online game
 const BOT_NAMES := ["Ada", "Bo", "Cy", "Di", "Eli", "Flo", "Gus", "Hal"]  # pool; the first ones with a free initial play
 const MAX_BOTS := 4
 const NAME_LENGTH := 12
@@ -13,7 +13,6 @@ var map_view: MapView
 var score_box: HBoxContainer
 var top_frame: PanelContainer
 var bar_frame: PanelContainer
-var ticket_row: HFlowContainer
 var toast: PanelContainer
 var toast_label: Label
 var toast_tween: Tween
@@ -66,6 +65,25 @@ var game_id := 0  # bumped on restart so a stale bot loop exits
 var celebration_fx: CelebrationFx
 var last_human_claim := -1
 var game_over_place := -1
+var claim_bar: PanelContainer  # phones: "Build this route?" after tapping one, so a stray tap never spends cards
+var claim_label: Label
+var building := false  # set while Build is pressed, so the tap goes through
+var focused_ticket := ""  # phones: the ticket key the map is zoomed onto, from tapping its chip
+var ticket_flow: HFlowContainer  # your ticket badges on desktop, wrapping
+var ticket_line: HBoxContainer  # on a phone, one row that scrolls sideways instead of making the bar taller
+var ticket_scroll: ScrollContainer
+# Online play with a friend (web build only; see scenes/online.gd). The host's browser runs the bots and both send the
+# whole game after every move, so neither side ever has to work out the other's moves.
+var online: Online
+var game_online := false  # this game was played online: not saved to disk, not put on the leaderboard
+var net_on := false  # linked to the friend right now
+var net_host := false
+var remote_seats := {}  # seat -> true for the friend's seat
+var net_rev := 0  # the newest game version sent or applied; anything older that arrives is ignored
+var net_code := ""  # the room code being hosted or joined
+var net_status := ""  # the line the invite / joining dialog shows
+var net_screen := ""  # "invite" or "joining" while that dialog is up
+var net_bots := 0  # bots in an online game, besides the two of you
 
 
 # Seconds of the game in progress, which is not in the saved log until it ends or is left.
@@ -130,7 +148,18 @@ func _ready() -> void:
 	add_child(poll)
 	poll.start()
 	_apply_layout()
-	if not _resume_game():
+	online = Online.new()
+	add_child(online)
+	online.opened.connect(_on_net_opened)
+	online.connected.connect(_on_net_connected)
+	online.received.connect(_on_net_received)
+	online.closed.connect(_on_net_closed)
+	online.failed.connect(_on_net_failed)
+	online.shared.connect(_on_net_shared)
+	var invite := online.take_invite()
+	if invite != "":
+		_join_friend(invite)  # opened from a friend's invite link: straight into their game
+	elif not _resume_game():
 		_show_setup()
 
 
@@ -146,6 +175,7 @@ func _build_ui() -> void:
 	add_child(map_view)
 	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_view.route_clicked.connect(_on_route_clicked)
+	map_view.empty_tapped.connect(_cancel_claim)
 
 	# Top strip: one chip per player, and the upper-right buttons on desktop
 	top_frame = PanelContainer.new()
@@ -203,11 +233,20 @@ func _build_ui() -> void:
 	bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	bar.add_theme_constant_override("separation", 40)
 	bar_frame.add_child(bar)
-	ticket_row = HFlowContainer.new()  # your ticket badges, left of the cards
-	ticket_row.custom_minimum_size = Vector2(250, 0)
-	ticket_row.add_theme_constant_override("h_separation", 6)
-	ticket_row.add_theme_constant_override("v_separation", 6)
-	bar.add_child(ticket_row)
+	ticket_flow = HFlowContainer.new()  # your ticket badges, left of the cards
+	ticket_flow.custom_minimum_size = Vector2(250, 0)
+	ticket_flow.add_theme_constant_override("h_separation", 6)
+	ticket_flow.add_theme_constant_override("v_separation", 6)
+	bar.add_child(ticket_flow)
+	ticket_scroll = ScrollContainer.new()  # phones: the badges stay on one line and scroll sideways
+	ticket_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ticket_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	ticket_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ticket_scroll.visible = false
+	bar.add_child(ticket_scroll)
+	ticket_line = HBoxContainer.new()
+	ticket_line.add_theme_constant_override("separation", 4)
+	ticket_scroll.add_child(ticket_line)
 
 	# Phones: a column of big buttons down the right edge, and a tray for the face-up cards
 	side = VBoxContainer.new()
@@ -307,6 +346,30 @@ func _build_ui() -> void:
 	toast_label = Label.new()
 	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast.add_child(toast_label)
+
+	claim_bar = PanelContainer.new()
+	claim_bar.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.97)))
+	claim_bar.visible = false
+	add_child(claim_bar)
+	claim_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	claim_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var claim_row := HBoxContainer.new()
+	claim_row.add_theme_constant_override("separation", 8)
+	claim_bar.add_child(claim_row)
+	claim_label = Label.new()
+	claim_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	claim_row.add_child(claim_label)
+	var build_btn := Button.new()
+	build_btn.text = "Build"
+	build_btn.custom_minimum_size = Vector2(76, 40)
+	_tint_button(build_btn, Color("2e7d32"))
+	build_btn.pressed.connect(_confirm_claim)
+	claim_row.add_child(build_btn)
+	var cancel_btn := Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(76, 40)
+	cancel_btn.pressed.connect(_cancel_claim)
+	claim_row.add_child(cancel_btn)
 
 	celebration_fx = CelebrationFx.new()
 	add_child(celebration_fx)
@@ -419,7 +482,7 @@ func _place_map() -> void:
 	var bottom := compact and hide_bottom
 	var side_hidden := compact and hide_side
 	top_frame.visible = not top
-	bar_frame.visible = not bottom
+	bar_frame.visible = not bottom and not (compact and picker_panel != null)  # phones: the ticket picker sits in its place
 	side.visible = compact and not side_hidden
 	side_peek.visible = side_hidden
 	var inset := _inset()
@@ -469,12 +532,15 @@ func _show_menu() -> void:
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
+	var mid_game := g != null and g.phase != "over"
+	var keep_playing: Button = null
 	for spec in [["New game", _show_setup], ["Keep playing", _close_overlay], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about], ["⚙ Settings", _show_settings]]:
 		var b := Button.new()
 		b.text = spec[0]
 		b.custom_minimum_size = Vector2(150, 44)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if spec[0] == "⚙ Settings":
+		if spec[0] == "Keep playing" and mid_game:  # mid-game, going back to it is what the menu offers first
+			keep_playing = b
 			for st in ["normal", "hover", "pressed"]:
 				var sb := StyleBoxFlat.new()
 				sb.bg_color = Color("2a3646").lightened(0.08) if st == "hover" else Color("232e3d")
@@ -488,6 +554,8 @@ func _show_menu() -> void:
 			_close_overlay()
 			spec[1].call())
 		grid.add_child(b)
+	if keep_playing != null:
+		keep_playing.grab_focus()  # Enter or Space goes back to the game
 	if OS.has_feature("web"):
 		box.add_child(_section("Works best installed: use your browser's Add to Home screen."))
 	var quit_row := Button.new()  # under the menu grid, on the web too (there it ends on the "you can close this" screen)
@@ -766,6 +834,7 @@ func _card_button(card: String, text: String) -> Button:
 func _show_setup() -> void:
 	_log_unfinished_game()  # "New game" abandons the one in progress
 	game_id += 1  # stops any bot loop still running
+	_leave_online()
 	busy = false
 	_build_setup()
 
@@ -978,13 +1047,20 @@ func _build_setup() -> void:
 	refresh_board.call()
 
 	var start := Button.new()
-	start.text = "Start game"
+	start.text = "Play against bots"
 	start.custom_minimum_size.y = 44 if compact else 48
 	_tint_button(start, Color("ffd400"))
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		start.add_theme_color_override(state, Color("1b2430"))
 	start.pressed.connect(_start_game)
 	right.add_child(start)
+	if Online.available():
+		var invite := Button.new()
+		invite.text = "Invite a friend"
+		invite.tooltip_text = "Play this board against a friend in their own browser: send them a link."
+		invite.custom_minimum_size.y = 44 if compact else 48
+		invite.pressed.connect(_host_friend_game)
+		right.add_child(invite)
 
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1155,19 +1231,30 @@ func _section(text: String) -> Label:
 	return l
 
 
-func _start_game() -> void:
+# friend: the friend who joined an online game you host ({"name": ...}); empty for a game against bots.
+func _start_game(friend: Dictionary = {}) -> void:
 	_close_overlay()
 	_close_ticket_picker()  # a game restarted from the menu while still choosing tickets
 	game_started_msec = Time.get_ticks_msec()
-	var human := setup_name if setup_name != "" else "You"
+	var with_friend := not friend.is_empty()
+	var human := setup_name if setup_name != "" else ("Host" if with_friend else "You")
 	HighScore.save_name(setup_name)
 	var names := [human]
-	for bot_name in BOT_NAMES:  # skip bots whose initial would look like yours on the map
-		if names.size() > setup_bots:
+	if with_friend:
+		var other := str(friend.get("name", "")).strip_edges().substr(0, NAME_LENGTH)
+		if other == "" or other.to_lower() == human.to_lower():
+			other = "Guest" if human == "Friend" else "Friend"
+		names.append(other)
+	var seats := names.size() + (net_bots if with_friend else setup_bots)
+	for bot_name in BOT_NAMES:  # skip bots whose initial would look like a player's on the map
+		if names.size() >= seats:
 			break
-		if bot_name.left(1).to_upper() != human.left(1).to_upper():
+		if names.all(func(n: String) -> bool: return bot_name.left(1).to_upper() != n.left(1).to_upper()):
 			names.append(bot_name)
 	game_id += 1
+	_cancel_claim()
+	focused_ticket = ""
+	map_view.focus_cities = []
 	map_view.reset_view()
 	map_view.claim_style = setup_style
 	var colors: Array = [MapView.PLAYER_COLORS[setup_color]]  # bots take the remaining colors in order
@@ -1178,7 +1265,7 @@ func _start_game() -> void:
 	var best_opening := setup_route_preview != null
 	var seed_value := setup_route_preview.rng.seed if best_opening else randi()
 	g = GameState.new(names, seed_value, best_opening, setup_board)
-	for i in range(1, g.players.size()):
+	for i in range(2 if with_friend else 1, g.players.size()):  # the bots; online, seat 1 is your friend
 		g.players[i]["level"] = setup_bot_level
 	setup_route_preview = null
 	bot_log = {}
@@ -1188,13 +1275,23 @@ func _start_game() -> void:
 		celebration_fx.clear_all()
 	map_view.reset_ticket_view()
 	map_view.g = g
+	HUMAN = 0
+	map_view.my_seat = HUMAN
+	game_online = with_friend
+	net_on = with_friend
+	remote_seats = {1: true} if with_friend else {}
+	net_screen = ""
+	if with_friend:
+		net_rev += 1
+		online.send({"t": "start", "v": NetCodec.PROTOCOL, "rev": net_rev, "seat": 1, "game": g.to_dict(), "colors": colors})
 	busy = false
+	_maybe_zoom_tip()
 	_advance()
 
 
 # Writes the game in progress to disk (or deletes the save once it's over), so it survives the browser or phone dropping the page.
 func _save_game() -> void:
-	if g == null:
+	if g == null or game_online:  # an online game can't go on without the friend; leave any saved solo game alone
 		return
 	if g.phase == "over":
 		SavedGame.clear()
@@ -1219,6 +1316,9 @@ func _resume_game() -> bool:
 	game_id += 1
 	g = saved.game
 	setup_board = g.board_id
+	HUMAN = 0
+	map_view.my_seat = HUMAN
+	game_online = false
 	game_over_place = -1
 	game_started_msec = Time.get_ticks_msec() - int(extra.get("elapsed", 0)) * 1000
 	map_view.reset_view()
@@ -1415,24 +1515,30 @@ func _show_my_tickets() -> void:
 
 
 func _warn(msg: String) -> void:
+	toast.add_theme_stylebox_override("panel", _panel_style(Color("b71c1c", 0.94)))
 	toast_label.text = msg
 	toast.visible = true
 	toast.modulate.a = 1.0
 	if toast_tween != null:
 		toast_tween.kill()
 	toast_tween = create_tween()
-	toast_tween.tween_interval(1.4)
+	toast_tween.tween_interval(2.6)  # long enough to read on a phone
 	toast_tween.tween_property(toast, "modulate:a", 0.0, 0.5)
 	toast_tween.tween_callback(toast.hide)
 
 
 # Runs bot turns until the human needs to act (or the game ends).
-func _advance() -> void:
+# Online, every step is sent to the friend; from_net: this step came from them, so it isn't sent back.
+func _advance(from_net := false) -> void:
 	if busy:
 		return
 	busy = true
 	var my_game := game_id
+	var first := true
 	while true:
+		if net_on and not (first and from_net):
+			_net_send_state()
+		first = false
 		_refresh()
 		if g.phase == "over":
 			_show_game_over()
@@ -1441,6 +1547,8 @@ func _advance() -> void:
 			if not g.pending_tickets.is_empty():
 				_show_ticket_dialog()
 			break
+		if net_on and (remote_seats.has(g.current) or not net_host):
+			break  # your friend's turn, or a bot's, which the host's browser plays
 		await get_tree().create_timer(0.15 if g.phase == "setup" else 0.8).timeout
 		if my_game != game_id:
 			return
@@ -1467,10 +1575,40 @@ func _on_route_clicked(i: int) -> void:
 	if opts.is_empty():
 		_warn("%s – %s: %s" % [r.a, r.b, g.can_claim(i, r.color if r.color != "gray" else "red")])
 		return
+	if compact and not building:  # phones: a tap picks the route, and only Build claims it
+		map_view.selected_route = i
+		map_view.queue_redraw()
+		claim_label.text = "%s – %s · %d train%s" % [_short(r.a), _short(r.b), r.length, "" if r.length == 1 else "s"]
+		claim_bar.offset_top = map_view.offset_top + 6.0
+		claim_bar.visible = true
+		return
+	_cancel_claim()
 	if r.color == "gray" and opts.size() > 1:  # gray routes: you pick which color to pay with
 		_choose_color(i, opts)
 		return
 	_claim_with(i, opts[0])
+
+
+func _confirm_claim() -> void:
+	var i := map_view.selected_route
+	if i < 0:
+		return
+	building = true
+	_on_route_clicked(i)
+	building = false
+
+
+func _cancel_claim() -> void:
+	if claim_bar != null:
+		claim_bar.visible = false
+	if map_view != null and map_view.selected_route != -1:
+		map_view.selected_route = -1
+		map_view.queue_redraw()
+
+
+# A city as the map writes it, e.g. "Wash. Hts." for Washington Heights.
+func _short(city: String) -> String:
+	return g.board.short_names.get(city, city) if g != null else city
 
 
 func _celebrate_route_claim(route_index: int) -> void:
@@ -1643,10 +1781,42 @@ func _draw_tickets() -> void:
 	_show_ticket_dialog()
 
 
+# Phones: a ticket's chip zooms the map onto its two cities; the same chip again goes back to the whole map.
+func _focus_ticket(key: String, a: String, b: String) -> void:
+	if focused_ticket == key:
+		focused_ticket = ""
+		map_view.clear_focus()
+	else:
+		focused_ticket = key
+		map_view.focus_on(a, b)
+	_refresh()
+
+
+# Shown once, the first time you play on a phone.
+func _maybe_zoom_tip() -> void:
+	if not compact or HighScore.seen_tip("zoom"):
+		return
+	HighScore.mark_tip("zoom")
+	await get_tree().create_timer(1.0).timeout
+	_tip("Tip: pinch or double-tap the map to zoom. Tap a ticket to find it.")
+
+
+func _tip(msg: String) -> void:
+	_warn(msg)
+	toast.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.3, 0.5, 0.95)))
+	toast_tween.kill()
+	toast_tween = create_tween()
+	toast_tween.tween_interval(5.0)
+	toast_tween.tween_property(toast, "modulate:a", 0.0, 0.6)
+	toast_tween.tween_callback(toast.hide)
+
+
 # ---- Refresh ----
 
 func _refresh() -> void:
 	_save_game()
+	if map_view.selected_route >= 0 and (g.current != HUMAN or g.phase != "play" or g.claimed.has(map_view.selected_route)):
+		_cancel_claim()
 	for c in score_box.get_children():
 		score_box.remove_child(c)
 		c.queue_free()
@@ -1670,9 +1840,10 @@ func _refresh() -> void:
 		score_box.add_child(chip)
 	_place_map()
 
-	for c in ticket_row.get_children():
-		ticket_row.remove_child(c)
-		c.queue_free()
+	for holder in [ticket_flow, ticket_line]:
+		for c in holder.get_children():
+			holder.remove_child(c)
+			c.queue_free()
 	var mine_tickets := []
 	for k in g.players[HUMAN].tickets.size():
 		var tk: Dictionary = g.players[HUMAN].tickets[k]
@@ -1682,20 +1853,27 @@ func _refresh() -> void:
 			map_view.hidden_tickets[MapView.ticket_key(tk)] = true  # finishing a ticket unpins it
 		mine_tickets.append({"a": tk.a, "b": tk.b, "points": tk.points, "color": col, "done": done})
 		var tchip := TicketChip.new()
+		tchip.set_compact(compact)
 		tchip.color = col
 		tchip.points = tk.points
 		tchip.done = done
 		tchip.tooltip_text = "%s → %s  (click to show/hide on the map)" % [tk.a, tk.b]
 		var tkey := MapView.ticket_key(tk)
 		tchip.set_shown(not map_view.hidden_tickets.has(tkey))
+		tchip.focused = compact and focused_ticket == tkey
+		var ta: String = tk.a
+		var tb: String = tk.b
 		tchip.clicked.connect(func():
+			if compact:  # phones: tap a ticket to zoom onto its two ends, tap again to see the whole map
+				_focus_ticket(tkey, ta, tb)
+				return
 			if done:
 				_warn("Finished tickets can't be pinned")
 				return
 			map_view.toggle_ticket(tkey)
 			tchip.set_shown(not map_view.hidden_tickets.has(tkey))
 			_sync_lines_button())
-		ticket_row.add_child(tchip)
+		(ticket_line if compact else ticket_flow).add_child(tchip)
 	map_view.tickets = mine_tickets
 	_sync_lines_button()
 
@@ -1719,12 +1897,12 @@ func _hand_row(small: bool) -> HBoxContainer:
 	for card in MapData.COLORS + [GameState.WILD]:
 		var n: int = g.players[HUMAN].hand.get(card, 0)
 		var pc := PanelContainer.new()
-		pc.custom_minimum_size = Vector2(34, 44) if small else Vector2(60, 84)
+		pc.custom_minimum_size = Vector2(28, 36) if small else Vector2(60, 84)
 		pc.add_theme_stylebox_override("panel", _rainbow() if card == GameState.WILD else _box(MapView.CARD_COLORS[card]))
 		pc.modulate.a = 1.0 if n > 0 else 0.35
 		var l := Label.new()
-		l.text = "★\n%d" % n if card == GameState.WILD else "%d" % n
-		l.add_theme_font_size_override("font_size", 13 if small else 22)
+		l.text = ("★%d" if small else "★\n%d") % n if card == GameState.WILD else "%d" % n
+		l.add_theme_font_size_override("font_size", 12 if small else 22)
 		if card == GameState.WILD:
 			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 			l.add_theme_constant_override("outline_size", 5)
@@ -1738,15 +1916,16 @@ func _hand_row(small: bool) -> HBoxContainer:
 
 func _rebuild_bar() -> void:
 	for c in bar.get_children():
-		if c == ticket_row:
+		if c == ticket_flow or c == ticket_scroll:
 			continue
 		bar.remove_child(c)
 		c.queue_free()
 	var live := g.phase == "play" and g.current == HUMAN and g.pending_tickets.is_empty()
 
 	bar.add_theme_constant_override("separation", 12 if compact else 40)
-	ticket_row.custom_minimum_size = Vector2(0 if compact else 250, 0)
-	ticket_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_FILL
+	ticket_flow.visible = not compact
+	ticket_scroll.visible = compact
+	ticket_scroll.custom_minimum_size.y = 30.0 if compact else 0.0
 	draw_button.disabled = not live
 	tickets_button.disabled = not live or g.draws_this_turn > 0 or g.ticket_deck.is_empty()
 	if not live and not holding:
@@ -1792,7 +1971,9 @@ func _rebuild_bar() -> void:
 	hand.add_child(_hand_row(compact))
 	bar.add_child(hand)
 	if compact:
-		bar.move_child(ticket_row, -1)  # cards on the left, ticket badges beside them
+		bar.move_child(ticket_scroll, -1)  # cards on the left, ticket badges beside them on one line
+	else:
+		bar.move_child(ticket_flow, 0)
 
 	# The map ends where the bottom strip begins, so the strip never covers it.
 	# It only ever grows, so the map doesn't jump when the bar's height wobbles.
@@ -1950,6 +2131,8 @@ func _close_ticket_picker() -> void:
 	if ticket_overlay != null:
 		ticket_overlay.queue_free()
 		ticket_overlay = null
+	if map_view != null:
+		_place_map()
 
 
 func _close_overlay() -> void:
@@ -1982,54 +2165,37 @@ func _show_ticket_dialog() -> void:
 	panel.offset_left = 8.0 + _inset().w
 	panel.offset_right = _frame_right()
 	panel.offset_bottom = -(6.0 + _inset().z)
-	panel.custom_minimum_size.y = bar_frame.size.y
+	panel.custom_minimum_size.y = bar_height if compact else bar_frame.size.y  # it takes the bottom bar's place, at the bar's height
 	panel.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.98)))
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 10)
+		margin.add_theme_constant_override("margin_" + side, 4 if compact else 10)
 	panel.add_child(margin)
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 6)
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	margin.add_child(stack)
-	var cards := HBoxContainer.new()  # your cards on the left, the face-up cards and deck on the right
-	cards.add_theme_constant_override("separation", 6)
-	cards.add_child(_hand_row(true))
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cards.add_child(gap)
-	var market := HBoxContainer.new()
-	market.add_theme_constant_override("separation", 3)
-	for card in g.face_up:
-		var mb := _card_button(card if card != "" else "gray", "★" if card == GameState.WILD else "")
-		mb.custom_minimum_size = Vector2(30, 44)
-		mb.disabled = true  # you can't draw cards while taking tickets; this is a look at what's out there
-		market.add_child(mb)
-	var deck := _card_button("gray", "%d" % (g.train_deck.size() + g.discard.size()))
-	deck.custom_minimum_size = Vector2(38, 44)
-	deck.add_theme_font_size_override("font_size", 13)
-	deck.disabled = true
-	market.add_child(deck)
-	cards.add_child(market)
-	stack.add_child(cards)  # above the choices, and hidden with Hide all
+	# No copy of your hand or the face-up cards here: they are back in the bar as soon as you press Keep.
 	var suggested_pair := g.opening_shared_trains >= 0
-	if suggested_pair:
+	if suggested_pair and not compact:
 		var note := "Suggested pair shares %d train spaces." % g.opening_shared_trains
 		if g.opening_shared_trains == 0:
 			note = "Suggested pair checked."
 		stack.add_child(_section(note))
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8 if compact else 12)
+	row.add_theme_constant_override("separation", 6 if compact else 12)
 	stack.add_child(row)
 	var title := Label.new()
-	title.text = "⠿ " + ("Keep\n%d+" if compact else "Choose tickets\nkeep at least %d\nchecked ones show on the map") % g.min_keep
-	title.mouse_filter = Control.MOUSE_FILTER_STOP
-	title.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	title.text = ("Keep\n%d+" if compact else "Choose tickets\nkeep at least %d\nchecked ones show on the map") % g.min_keep
+	title.add_theme_font_size_override("font_size", 13 if compact else 16)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(title)
-	_make_draggable(panel, [title, panel])  # so it can be moved off the part of the map you want to see
 
 	var confirm := Button.new()
-	confirm.text = "Keep\nselected"
-	confirm.custom_minimum_size = Vector2(72 if compact else 120, 0)
+	confirm.text = "Keep" if compact else "Keep\nselected"
+	confirm.custom_minimum_size = Vector2(64 if compact else 120, 0)
+	if compact:
+		_tint_button(confirm, Color("2e7d32"))
 	var boxes: Array = []
 	var frames: Array = []
 	var update := func() -> void:
@@ -2051,12 +2217,27 @@ func _show_ticket_dialog() -> void:
 	for tk in g.pending_tickets:
 		var frame := PanelContainer.new()
 		frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var cb := CheckBox.new()
-		cb.text = "%s → %s\n%d pts" % [tk.a, tk.b, tk.points]
-		if compact:
+		var cb: Button
+		if compact:  # a flat toggle, no checkbox icon, names as the map writes them: fits the bar's height
+			cb = Button.new()
+			cb.toggle_mode = true
+			cb.flat = true
+			cb.text = "%s → %s · %d" % [_short(tk.a), _short(tk.b), tk.points]
 			cb.add_theme_font_size_override("font_size", 12)
 			cb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			cb.custom_minimum_size = Vector2(96, 0)
+			cb.custom_minimum_size = Vector2(70, 0)
+			cb.focus_mode = Control.FOCUS_NONE
+			for st in ["normal", "pressed", "hover", "hover_pressed", "focus"]:
+				var pad := StyleBoxEmpty.new()
+				pad.set_content_margin_all(2)
+				cb.add_theme_stylebox_override(st, pad)
+			cb.add_theme_color_override("font_pressed_color", Color.WHITE)
+			cb.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
+			cb.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+		else:
+			cb = CheckBox.new()
+			cb.text = "%s → %s\n%d pts" % [tk.a, tk.b, tk.points]
+		cb.tooltip_text = "%s → %s, %d points" % [tk.a, tk.b, tk.points]
 		cb.button_pressed = not suggested_pair or boxes.size() < 2
 		cb.toggled.connect(func(_on: bool) -> void: update.call())
 		frame.add_child(cb)
@@ -2077,6 +2258,7 @@ func _show_ticket_dialog() -> void:
 		_advance())
 	row.add_child(confirm)
 	update.call()
+	_place_map()
 
 
 func _show_game_over() -> void:
@@ -2107,7 +2289,7 @@ func _show_game_over() -> void:
 	for i in g.players.size():
 		if i != HUMAN:
 			opponents.append(g.players[i].name)
-	if game_over_place < 0:
+	if game_over_place < 0 and not game_online:  # the leaderboard is for games against bots
 		game_over_place = HighScore.submit(mine, opponents.size(), g.players[HUMAN].name, opponents,
 			(Time.get_ticks_msec() - game_started_msec) / 1000, 0, g.board_id)
 	var place := game_over_place
@@ -2145,6 +2327,13 @@ func _show_game_over() -> void:
 		replay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		replay.pressed.connect(func() -> void: celebration_fx.replay_victory_burst())
 		actions.add_child(replay)
+	if net_on and net_host:
+		actions.columns += 1
+		var rematch := Button.new()
+		rematch.text = "Play again"
+		rematch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rematch.pressed.connect(func() -> void: _start_game({"name": g.players[1].name}))
+		actions.add_child(rematch)
 	var exit_btn := Button.new()
 	exit_btn.text = "Quit"
 	exit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2358,3 +2547,305 @@ func _show_leaderboard(in_game := false, on_back := Callable(), board_id := "") 
 		box.add_child(_section("or tap anywhere to go back"))
 		for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
 			_on_tap(node, go_back)
+
+
+# ---- Online play with a friend ----
+
+func _leave_online() -> void:
+	if online != null:
+		online.leave()
+	net_on = false
+	net_screen = ""
+	net_code = ""
+	remote_seats = {}
+
+
+func _host_friend_game() -> void:
+	_leave_online()
+	net_host = true
+	net_status = "Opening a game…"
+	online.host()
+	_show_invite()
+
+
+func _join_friend(code: String) -> void:
+	_leave_online()
+	net_host = false
+	net_code = code
+	net_status = "Joining your friend's game…"
+	online.join(code)
+	_show_joining()
+
+
+func _net_dialog_title(box: VBoxContainer, text: String) -> void:
+	var title := Label.new()
+	title.text = text
+	title.add_theme_font_size_override("font_size", 20 if compact else 26)
+	title.add_theme_color_override("font_color", Color("ffd400"))
+	box.add_child(title)
+
+
+func _show_invite() -> void:
+	var box := _open_overlay(true)
+	dialog_rebuild = _show_invite
+	net_screen = "invite"
+	box.custom_minimum_size = Vector2(0 if compact else 520.0, 0)
+	_net_dialog_title(box, "Invite a friend")
+	box.add_child(_section("%s board. The game starts as soon as your friend opens the link." % MapData.BOARDS[setup_board].title))
+	if net_code != "":
+		var link := LineEdit.new()  # selectable, so the link can be copied by hand too
+		link.text = online.link(net_code)
+		link.editable = false
+		link.select_all_on_focus = true
+		link.custom_minimum_size = Vector2(0, 40)
+		box.add_child(link)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var share := Button.new()
+		share.text = "Send link"
+		share.custom_minimum_size = Vector2(150, 48)
+		share.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_tint_button(share, Color("ffd400"))
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			share.add_theme_color_override(state, Color("1b2430"))
+		share.pressed.connect(func() -> void: online.share(net_code))
+		row.add_child(share)
+		var copy := Button.new()
+		copy.text = "Copy link"
+		copy.custom_minimum_size = Vector2(150, 48)
+		copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		copy.pressed.connect(func() -> void: online.copy(net_code))
+		row.add_child(copy)
+		box.add_child(row)
+	var status := Label.new()
+	status.text = net_status
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(status)
+	box.add_child(_section("Bots in the game too"))
+	var bots_row := HBoxContainer.new()
+	bots_row.add_theme_constant_override("separation", 8)
+	var group := ButtonGroup.new()
+	for n in 4:
+		var b := Button.new()
+		b.text = "None" if n == 0 else "%d" % n
+		b.toggle_mode = true
+		b.button_group = group
+		b.button_pressed = n == net_bots
+		b.custom_minimum_size = Vector2(56, 40)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func() -> void: net_bots = n)
+		bots_row.add_child(b)
+	box.add_child(bots_row)
+	var cancel := Button.new()
+	cancel.text = "Cancel"
+	cancel.custom_minimum_size = Vector2(0, 44)
+	cancel.pressed.connect(func() -> void:
+		_leave_online()
+		_build_setup())
+	box.add_child(cancel)
+
+
+func _show_joining() -> void:
+	var box := _open_overlay(true)
+	dialog_rebuild = _show_joining
+	net_screen = "joining"
+	box.custom_minimum_size = Vector2(0 if compact else 480.0, 0)
+	_net_dialog_title(box, "Joining a friend's game")
+	var status := Label.new()
+	status.text = net_status
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(status)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var retry := Button.new()
+	retry.text = "Try again"
+	retry.custom_minimum_size = Vector2(140, 44)
+	retry.pressed.connect(func() -> void: _join_friend(net_code))
+	row.add_child(retry)
+	var cancel := Button.new()
+	cancel.text = "Play on my own"
+	cancel.custom_minimum_size = Vector2(140, 44)
+	cancel.pressed.connect(func() -> void:
+		_leave_online()
+		_build_setup())
+	row.add_child(cancel)
+	box.add_child(row)
+
+
+func _refresh_net_dialog() -> void:
+	if net_screen == "invite":
+		_show_invite()
+	elif net_screen == "joining":
+		_show_joining()
+
+
+func _on_net_opened(code: String) -> void:
+	net_code = code
+	net_status = "Waiting for your friend to open the link…"
+	_refresh_net_dialog()
+
+
+func _on_net_connected() -> void:
+	if net_host:
+		net_status = "Your friend is joining…"
+		_refresh_net_dialog()
+		return
+	net_status = "Connected. Waiting for the game to start…"
+	_refresh_net_dialog()
+	var my_name := setup_name if setup_name != "" else HighScore.saved_name()
+	online.send({"t": "hello", "v": NetCodec.PROTOCOL, "name": my_name})
+
+
+func _on_net_received(msg: Dictionary) -> void:
+	match str(msg.get("t", "")):
+		"hello":
+			if not net_host or net_on or net_screen != "invite":
+				return
+			if msg.get("v") != NetCodec.PROTOCOL:
+				online.send({"t": "bye", "why": "version"})
+				net_status = "Your friend has a different version of the game. Ask them to reload the page, then send the link again."
+				_refresh_net_dialog()
+				return
+			_start_game({"name": msg.get("name", "")})
+		"start":
+			if not net_host:
+				_begin_joined_game(msg)
+		"state":
+			_apply_net_state(msg)
+		"bye":
+			if msg.get("why") == "version":
+				net_status = "Your friend has a different version of the game. Reload this page, then open the link again."
+				_refresh_net_dialog()
+
+
+# The friend's side: the host started the game (or a rematch).
+func _begin_joined_game(msg: Dictionary) -> void:
+	var game := NetCodec.game_from(msg)
+	var colors = msg.get("colors")
+	var seat = msg.get("seat")
+	var ok: bool = game != null and msg.get("v") == NetCodec.PROTOCOL and typeof(colors) == TYPE_ARRAY and typeof(seat) == TYPE_INT
+	if ok:
+		ok = colors.size() >= game.players.size() and seat > 0 and seat < game.players.size() \
+			and colors.all(func(c) -> bool: return typeof(c) == TYPE_COLOR)
+	if not ok:
+		net_status = "That game couldn't be opened. Reload this page, then open the link again."
+		_refresh_net_dialog()
+		return
+	_close_overlay()
+	_close_ticket_picker()
+	game_id += 1
+	g = game
+	setup_board = g.board_id
+	HUMAN = seat
+	remote_seats = {0: true}
+	game_online = true
+	net_on = true
+	net_screen = ""
+	net_rev = int(msg.get("rev", 0))
+	game_started_msec = Time.get_ticks_msec()
+	map_view.reset_view()
+	map_view.claim_style = setup_style
+	map_view.player_colors = colors
+	map_view.my_seat = HUMAN
+	map_view.g = g
+	map_view.reset_ticket_view()
+	bot_log = {}
+	last_human_claim = -1
+	game_over_place = -1
+	if celebration_fx != null:
+		celebration_fx.clear_all()
+	busy = false
+	_advance(true)
+
+
+func _net_send_state() -> void:
+	net_rev += 1
+	var msg := {"t": "state", "rev": net_rev, "game": g.to_dict()}
+	if net_host:
+		msg.log = bot_log  # the host's browser plays the bots, so only it has their history
+	online.send(msg)
+
+
+func _apply_net_state(msg: Dictionary) -> void:
+	if not net_on or g == null:
+		return
+	var rev = msg.get("rev")
+	if typeof(rev) != TYPE_INT or rev <= net_rev:
+		return
+	if net_host and not remote_seats.has(g.current):
+		return  # the friend can only move the game on during their own turn
+	var game := NetCodec.game_from(msg)
+	if game == null or game.players.size() != g.players.size() or game.board_id != g.board_id:
+		return
+	net_rev = rev
+	var before := g.claimed.keys()
+	game_id += 1  # stops any wait still running for the old state
+	g = game
+	map_view.g = g
+	var log = msg.get("log")
+	if not net_host and typeof(log) == TYPE_DICTIONARY:
+		bot_log = log
+	for ri in g.claimed:
+		if not before.has(ri):
+			map_view.flash(ri)
+	holding = false
+	busy = false
+	_advance(true)
+
+
+func _on_net_closed() -> void:
+	if net_on:
+		net_on = false
+		if g != null and g.phase != "over":
+			_show_net_lost()
+		return
+	if net_screen == "joining":
+		net_status = "The connection closed before the game started."
+		_refresh_net_dialog()
+
+
+func _on_net_failed(reason: String) -> void:
+	if net_screen != "":
+		net_status = reason
+		_refresh_net_dialog()
+	elif net_on:
+		_warn(reason)
+
+
+func _on_net_shared(how: String) -> void:
+	match how:
+		"copied":
+			_warn("Link copied. Paste it to your friend.")
+		"failed":
+			_warn("Couldn't copy the link. Select it and copy it by hand.")
+
+
+func _show_net_lost() -> void:
+	_close_ticket_picker()
+	var box := _open_overlay()
+	dialog_rebuild = _show_net_lost
+	var others: Array = []
+	for seat in remote_seats:
+		others.append(g.players[seat].name)
+	var who := " and ".join(others) if not others.is_empty() else "your friend"
+	_net_dialog_title(box, "Lost the connection")
+	box.add_child(_section("%s left the game, or the connection dropped." % who))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var bots := Button.new()
+	bots.text = "A bot plays for %s" % who
+	bots.custom_minimum_size = Vector2(0, 44)
+	bots.pressed.connect(func() -> void:
+		remote_seats = {}  # their seat is now an ordinary bot, played by this browser
+		_close_overlay()
+		busy = false
+		_advance())
+	row.add_child(bots)
+	var again := Button.new()
+	again.text = "New game"
+	again.custom_minimum_size = Vector2(140, 44)
+	again.pressed.connect(func() -> void:
+		_close_overlay()
+		_show_setup())
+	row.add_child(again)
+	box.add_child(row)
