@@ -27,6 +27,9 @@ func make_player(hosts: Dictionary) -> Node:
 	fake.received.connect(m._on_net_received)
 	fake.closed.connect(m._on_net_closed)
 	fake.failed.connect(m._on_net_failed)
+	fake.shared.connect(m._on_net_shared)
+	fake.waiting.connect(m._on_net_waiting)
+	fake.pasted.connect(m._on_net_pasted)
 	return m
 
 
@@ -97,9 +100,39 @@ func run() -> void:
 	await frames(3)
 	check(friend.net_screen == "joining" and friend.net_status.contains("isn't open"), "a dead link explains itself")
 
-	# The friend opens the link: nothing else to do, the game starts on both screens.
+	# Codes typed or pasted by hand (net_test.js checks the real codes: five capitals and digits, none that look alike).
+	check(Online.room_from("k7qxr") == "K7QXR" and Online.room_from(" K7-QXR ") == "K7QXR", "a typed code is tidied: any case, spaces and dashes")
+	check(Online.room_from("Play with me: https://redslug.github.io/new_york_rails_play/?room=K7QXR&x=1") == "K7QXR", "a whole pasted link gives its code")
+
+	# "Join with a code": a paste with nothing useful says so; a pasted link joins its room.
+	friend._show_join_code()
+	await frames(2)
+	check(friend.net_screen == "code" and friend.overlay != null, "Join with a code opens a box to type in")
+	friend.online.clipboard = ""  # an empty clipboard, or the browser said no
+	friend.online.paste()
+	await frames(3)
+	check(friend.net_screen == "code" and friend.net_status.contains("Nothing to paste"), "pasting something that isn't a code says so")
+	friend._join_typed("")
+	await frames(2)
+	check(friend.net_status.contains("Type the code"), "Join with an empty box asks for the code")
+	friend.online.clipboard = "https://example.test/?room=gone1"
+	friend.online.paste()
+	await frames(3)
+	check(friend.net_screen == "joining" and friend.net_code == "GONE1", "a pasted link joins its room")
+
+	# The bug from real play: the host's phone has the game in the background (sending the link) when the
+	# friend types the code. The friend waits instead of being told the game is gone, and gets in when the host is back.
+	friend._build_setup()
 	friend.setup_name = "Sam"
-	friend._join_friend(host.net_code)
+	host.online.away = true
+	friend._show_join_code()
+	await frames(2)
+	friend.net_typed = " " + host.net_code.to_lower() + " "
+	friend._join_typed(friend.net_typed)
+	await frames(3)
+	check(friend.net_screen == "joining" and friend.net_status.contains("Still trying"), "the host is away: the friend keeps trying (%s)" % friend.net_status)
+	check(not friend.net_on, "not linked while the host is away")
+	host.online.come_back()
 	await frames(6)
 	check(host.net_on and friend.net_on, "both are linked")
 	check(host.g != null and friend.g != null and host.g.players.size() == 2, "a two-player game started")

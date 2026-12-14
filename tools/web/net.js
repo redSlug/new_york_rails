@@ -43,16 +43,70 @@
 		return out;
 	}
 
+	// How long a friend keeps knocking when the host's game can't be found: a phone that switched to Messages to send
+	// the link, or a tab in the background, drops off the introduction server for a while and comes back.
+	var JOIN_WAIT_MS = 60000;
+	var JOIN_RETRY_MS = 2500;
+
 	function makePeer(id) {
 		var options = Object.assign({}, window.nyrPeerServer || {}, { config: { iceServers: iceServers() } }); // nyrPeerServer: a test hook for a local PeerJS server
 		var p = id ? new Peer(id, options) : new Peer(options);
 		p.on('disconnected', function () {
 			// lost the introduction server only; an open game link keeps working, and this lets a friend still find us
-			if (p === peer && !p.destroyed) {
-				p.reconnect();
-			}
+			comeBack(p, false);
 		});
 		return p;
+	}
+
+	// Gets back on the introduction server under the same room code, retrying while the network is away.
+	// now: try at once (the page just woke up); otherwise wait a little, longer each time, so a dead network isn't hammered.
+	function comeBack(p, now) {
+		if (p !== peer || p.destroyed) {
+			return;
+		}
+		if (!now && p._nyrRetry) {
+			return; // a try is already lined up
+		}
+		clearTimeout(p._nyrRetry);
+		var wait = now ? 0 : Math.min(500 * Math.pow(2, p._nyrTries || 0), 5000);
+		p._nyrRetry = setTimeout(function () {
+			p._nyrRetry = null;
+			if (p !== peer || p.destroyed || !p.disconnected) {
+				return;
+			}
+			p._nyrTries = (p._nyrTries || 0) + 1;
+			try {
+				p.reconnect();
+			} catch (e) {
+				// the watchdog below tries again
+			}
+			// a try that hangs (a socket that never opens or fails) counts as failed: drop it and go round again
+			clearTimeout(p._nyrWatch);
+			p._nyrWatch = setTimeout(function () {
+				if (p === peer && !p.destroyed && !p.open && !p.disconnected) {
+					p.disconnect(); // fires 'disconnected', which lines up the next try
+				}
+			}, 8000);
+		}, wait);
+	}
+
+	// A phone puts a page to sleep when it goes to another app; as soon as it is back, get back on the server.
+	function wake() {
+		if (peer && !peer.destroyed && peer.disconnected) {
+			comeBack(peer, true);
+		}
+	}
+	if (typeof document !== 'undefined' && document.addEventListener) {
+		document.addEventListener('visibilitychange', function () {
+			if (document.visibilityState === 'visible') {
+				wake();
+			}
+		});
+	}
+	if (typeof window !== 'undefined' && window.addEventListener) {
+		['pageshow', 'focus', 'online'].forEach(function (name) {
+			window.addEventListener(name, wake);
+		});
 	}
 
 	function wire(c) {
@@ -96,6 +150,10 @@
 			}
 			return;
 		}
+		if (peer && peer._nyrOpened && !peer.destroyed && ['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].indexOf(type) >= 0) {
+			comeBack(peer, false); // the server went away for a moment: the room code stays ours, keep trying
+			return;
+		}
 		emit('error', type);
 	}
 
@@ -109,6 +167,9 @@
 			c.close();
 		}
 		if (p) {
+			clearTimeout(p._nyrRetry);
+			clearTimeout(p._nyrWatch);
+			clearTimeout(p._nyrKnock);
 			p.destroy();
 		}
 	}
@@ -127,7 +188,11 @@
 				peer = p;
 				p.on('open', function () {
 					if (p === peer) {
-						emit('opened', code);
+						p._nyrTries = 0;
+						if (!p._nyrOpened) {
+							p._nyrOpened = true;
+							emit('opened', code); // a later 'open' is only a reconnect under the same code
+						}
 					}
 				});
 				p.on('connection', function (c) {
@@ -154,16 +219,46 @@
 			leave();
 			code = String(code).trim().toUpperCase();
 			var p = makePeer();
+			var until = 0;
+			var waiting = false;
 			peer = p;
+			function knock() {
+				if (p !== peer) {
+					return;
+				}
+				var old = conn;
+				conn = null;
+				if (old) {
+					old.close();
+				}
+				wire(p.connect(PREFIX + code, { reliable: true }));
+			}
 			p.on('open', function () {
-				if (p === peer) {
-					wire(p.connect(PREFIX + code, { reliable: true }));
+				if (p !== peer) {
+					return;
+				}
+				p._nyrTries = 0;
+				if (!p._nyrOpened) {
+					p._nyrOpened = true;
+					until = Date.now() + (window.nyrJoinWaitMs || JOIN_WAIT_MS);
+					knock();
 				}
 			});
 			p.on('error', function (e) {
-				if (p === peer) {
-					peerError(e);
+				if (p !== peer) {
+					return;
 				}
+				if (e && e.type === 'peer-unavailable' && Date.now() < until && !(conn && conn.open)) {
+					// the friend's game isn't on the server right now: often their phone is still in another app
+					if (!waiting) {
+						waiting = true;
+						emit('waiting');
+					}
+					clearTimeout(p._nyrKnock);
+					p._nyrKnock = setTimeout(knock, window.nyrJoinRetryMs || JOIN_RETRY_MS);
+					return;
+				}
+				peerError(e);
 			});
 		},
 		send: function (text) {
@@ -218,6 +313,30 @@
 				});
 			} else {
 				emit('shared', 'failed');
+			}
+		},
+		// the room code alone, for reading out or pasting into "Join with a code"
+		copyCode: function (code) {
+			if (navigator.clipboard && navigator.clipboard.writeText) {
+				navigator.clipboard.writeText(String(code)).then(function () {
+					emit('shared', 'code-copied');
+				}, function () {
+					emit('shared', 'code-failed');
+				});
+			} else {
+				emit('shared', 'code-failed');
+			}
+		},
+		// reads the clipboard for "Join with a code"; the browser may ask first. Answers through a 'pasted' event ('' if not allowed).
+		paste: function () {
+			if (navigator.clipboard && navigator.clipboard.readText) {
+				navigator.clipboard.readText().then(function (text) {
+					emit('pasted', text);
+				}, function () {
+					emit('pasted', '');
+				});
+			} else {
+				emit('pasted', '');
 			}
 		},
 	};

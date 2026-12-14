@@ -153,7 +153,7 @@ func phone_at(screen: Vector2i) -> void:
 	if chips.size() > 0:
 		chips[0].clicked.emit()
 		await frames(2)
-		check(m.map_view.zoom > 1.0 and m.map_view.focus_cities.size() == 2, tag + "a ticket chip zooms onto its cities")
+		check(m.map_view.focus_cities.size() == 2, tag + "a ticket chip marks its two cities")  # a ticket across the whole map can't zoom in further
 		var mv: Control = m.map_view
 		for city in mv.focus_cities:
 			var sp: Vector2 = mv._s(mv.board.cities[city])
@@ -161,6 +161,14 @@ func phone_at(screen: Vector2i) -> void:
 		m.ticket_line.get_children()[0].clicked.emit()
 		await frames(2)
 		check(is_equal_approx(m.map_view.zoom, 1.0) and m.map_view.focus_cities.is_empty(), tag + "the same chip again shows the whole map")
+
+	# Two stops next to each other: focusing zooms well in and keeps both on screen.
+	var near: Dictionary = m.g.board.routes[0]
+	m.map_view.focus_on(near.a, near.b)
+	check(m.map_view.zoom > 1.5, tag + "focusing on two nearby stops zooms in (zoom %.2f)" % m.map_view.zoom)
+	for city in [near.a, near.b]:
+		check(Rect2(Vector2.ZERO, m.map_view.size).has_point(m.map_view._s(m.map_view.board.cities[city])), tag + "%s stays on screen" % city)
+	m.map_view.clear_focus()
 
 	# Double tap on the map zooms in there; again zooms back out.
 	var mv2: Control = m.map_view

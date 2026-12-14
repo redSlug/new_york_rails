@@ -9,7 +9,9 @@ signal connected  # the two browsers are linked
 signal received(msg: Dictionary)
 signal closed  # the link to the friend is gone
 signal failed(reason: String)  # in words for the player
-signal shared(how: String)  # "shared", "copied" or "failed"
+signal shared(how: String)  # "shared", "copied", "failed", "code-copied" or "code-failed"
+signal waiting  # joining: the friend's game isn't on the server right now; still trying
+signal pasted(text: String)  # what paste() read from the clipboard ("" if the browser said no)
 
 const POLL_SECONDS := 0.05
 
@@ -49,6 +51,31 @@ func copy(code: String) -> void:
 	JavaScriptBridge.eval("nyrNet.copy(%s)" % JSON.stringify(code))
 
 
+func copy_code(code: String) -> void:
+	JavaScriptBridge.eval("nyrNet.copyCode(%s)" % JSON.stringify(code))
+
+
+func paste() -> void:
+	JavaScriptBridge.eval("nyrNet.paste()")
+
+
+## A room code from whatever the friend typed or pasted: the code itself, any case, or a whole invite link.
+static func room_from(text: String) -> String:
+	var t := text.strip_edges()
+	var at := t.find("room=")
+	if at >= 0:
+		t = t.substr(at + 5)
+		for stop in ["&", "#"]:
+			var cut := t.find(stop)
+			if cut >= 0:
+				t = t.substr(0, cut)
+	var out := ""
+	for ch in t.to_upper():
+		if (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9"):
+			out += ch
+	return out.substr(0, 12)
+
+
 ## The room code from an invite link (?room=CODE), once; "" if the page wasn't opened from one.
 func take_invite() -> String:
 	if not available():
@@ -86,6 +113,10 @@ func _process(delta: float) -> void:
 				closed.emit()
 			"shared":
 				shared.emit(data)
+			"waiting":
+				waiting.emit()
+			"pasted":
+				pasted.emit(data)
 			"error":
 				failed.emit(_explain(data))
 

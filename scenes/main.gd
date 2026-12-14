@@ -81,6 +81,7 @@ var remote_seats := {}  # seat -> true for the friend's seat
 var net_rev := 0  # the newest game version sent or applied; anything older that arrives is ignored
 var net_code := ""  # the room code being hosted or joined
 var net_status := ""  # the line the invite / joining dialog shows
+var net_typed := ""  # what's in the "Join with a code" box, kept across rebuilds
 var net_screen := ""  # "invite" or "joining" while that dialog is up
 var net_bots := 0  # bots in an online game, besides the two of you
 
@@ -155,6 +156,8 @@ func _ready() -> void:
 	online.closed.connect(_on_net_closed)
 	online.failed.connect(_on_net_failed)
 	online.shared.connect(_on_net_shared)
+	online.waiting.connect(_on_net_waiting)
+	online.pasted.connect(_on_net_pasted)
 	var invite := online.take_invite()
 	if invite != "":
 		_join_friend(invite)  # opened from a friend's invite link: straight into their game
@@ -1179,6 +1182,16 @@ func _build_setup() -> void:
 			invite.add_theme_stylebox_override(state, style)
 		invite.pressed.connect(_host_friend_game)
 		right.add_child(invite)
+		var by_code := Button.new()
+		by_code.text = "Join with a code"
+		by_code.tooltip_text = "Your friend invited you: type the code from their screen."
+		by_code.custom_minimum_size.y = 44 if compact else 48
+		for state in ["normal", "hover", "pressed"]:
+			var style := _box(p.button_hover if state == "hover" else p.button)
+			style.border_color = p.button_border
+			by_code.add_theme_stylebox_override(state, style)
+		by_code.pressed.connect(_show_join_code)
+		right.add_child(by_code)
 	_allow_dialog_swipe(box)
 
 
@@ -2770,8 +2783,27 @@ func _show_invite() -> void:
 	net_screen = "invite"
 	box.custom_minimum_size = Vector2(0 if compact else 520.0, 0)
 	_net_dialog_title(box, "Invite a friend")
-	box.add_child(_section("%s board. The game starts as soon as your friend opens the link." % MapData.BOARDS[setup_board].title))
+	box.add_child(_section("%s board. The game starts as soon as your friend opens the link, or types the code in Join with a code." % MapData.BOARDS[setup_board].title))
 	if net_code != "":
+		var code_row := HBoxContainer.new()
+		code_row.add_theme_constant_override("separation", 10)
+		var code_label := Label.new()
+		code_label.text = "Code"
+		code_label.add_theme_font_size_override("font_size", 18 if compact else 20)
+		code_row.add_child(code_label)
+		var code_button := Button.new()  # big and plain, to read out or type; a tap copies it
+		code_button.text = net_code
+		code_button.tooltip_text = "Tap to copy the code"
+		code_button.add_theme_font_size_override("font_size", 30 if compact else 36)
+		code_button.custom_minimum_size = Vector2(0, 52)
+		code_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		code_button.pressed.connect(func() -> void: online.copy_code(net_code))
+		code_row.add_child(code_button)
+		var tap := Label.new()
+		tap.text = "Tap to copy"
+		tap.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
+		code_row.add_child(tap)
+		box.add_child(code_row)
 		var link := LineEdit.new()  # selectable, so the link can be copied by hand too
 		link.text = online.link(net_code)
 		link.editable = false
@@ -2856,6 +2888,92 @@ func _refresh_net_dialog() -> void:
 		_show_invite()
 	elif net_screen == "joining":
 		_show_joining()
+	elif net_screen == "code":
+		_show_join_code()
+
+
+## "Join with a code": the friend types the code from the host's screen, or pastes the code or the whole link.
+func _show_join_code() -> void:
+	if net_screen != "code":
+		_leave_online()
+		net_screen = "code"
+		net_status = ""
+		net_typed = ""
+	var box := _open_overlay(true)
+	dialog_rebuild = _show_join_code
+	box.custom_minimum_size = Vector2(0 if compact else 480.0, 0)
+	_net_dialog_title(box, "Join a friend's game")
+	box.add_child(_section("Type the code on your friend's screen, or paste their link."))
+	var field := LineEdit.new()
+	field.text = net_typed
+	field.placeholder_text = "Code, like K7QXR"
+	field.add_theme_font_size_override("font_size", 26 if compact else 30)
+	field.custom_minimum_size = Vector2(0, 52)
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.text_changed.connect(func(t: String) -> void: net_typed = t)
+	field.text_submitted.connect(func(t: String) -> void: _join_typed(t))
+	box.add_child(field)
+	if net_status != "":
+		var status := Label.new()
+		status.text = net_status
+		status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(status)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var paste := Button.new()
+	paste.text = "Paste"
+	paste.custom_minimum_size = Vector2(120, 48)
+	paste.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	paste.pressed.connect(func() -> void: online.paste())
+	row.add_child(paste)
+	var join := Button.new()
+	join.text = "Join"
+	join.custom_minimum_size = Vector2(120, 48)
+	join.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tint_button(join, Color("ffd400"))
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		join.add_theme_color_override(state, Color("1b2430"))
+	join.pressed.connect(func() -> void: _join_typed(net_typed))
+	row.add_child(join)
+	box.add_child(row)
+	var back := Button.new()
+	back.text = "Back"
+	back.custom_minimum_size = Vector2(0, 44)
+	back.pressed.connect(func() -> void:
+		net_screen = ""
+		_build_setup())
+	box.add_child(back)
+	if net_typed == "":
+		field.grab_focus.call_deferred()  # brings up the keyboard on phones
+
+
+func _join_typed(text: String) -> void:
+	var code := Online.room_from(text)
+	if code.length() < 4:
+		if net_screen != "code":
+			_show_join_code()
+		net_typed = text
+		net_status = "Type the code from your friend's screen first." if code == "" else "That code is too short. Codes have 5 letters and numbers."
+		_show_join_code()
+		return
+	_join_friend(code)
+
+
+func _on_net_pasted(text: String) -> void:
+	if net_screen != "code":
+		return
+	if Online.room_from(text) == "":
+		net_status = "Nothing to paste. Copy the code or link from your friend first, or type the code."
+		_show_join_code()
+		return
+	net_typed = text.strip_edges()
+	_join_typed(net_typed)
+
+
+func _on_net_waiting() -> void:
+	if net_screen == "joining" and not net_host:
+		net_status = "Your friend's game isn't open on their screen right now. Still trying… ask them to keep New York Rails open."
+		_refresh_net_dialog()
 
 
 func _on_net_opened(code: String) -> void:
@@ -2997,6 +3115,10 @@ func _on_net_shared(how: String) -> void:
 			_warn("Link copied. Paste it to your friend.")
 		"failed":
 			_warn("Couldn't copy the link. Select it and copy it by hand.")
+		"code-copied":
+			_warn("Code copied: %s" % net_code)
+		"code-failed":
+			_warn("Couldn't copy. Read the code out to your friend: %s" % net_code)
 
 
 func _show_net_lost() -> void:
