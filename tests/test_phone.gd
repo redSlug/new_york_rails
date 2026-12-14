@@ -57,7 +57,7 @@ func phone_at(screen: Vector2i) -> void:
 	var tag := "%dx%d: " % [screen.x, screen.y]
 	check(m.compact, tag + "a phone-sized window uses the phone layout")
 	# The new-game screen: the original board first and picked, no Classic maps or Use random tickets
-	# buttons, and holding a bot changes how good the bots are.
+	# buttons, and tapping a bot changes how good that bot is.
 	check(m.setup_board == MapData.NYC, tag + "a new player starts on the original New York City board")
 	m._build_setup()
 	await frames(2)
@@ -67,15 +67,64 @@ func phone_at(screen: Vector2i) -> void:
 	check(setup_buttons.all(func(b: Button) -> bool: return b.text != "Use random tickets" and not b.text.begins_with("Classic")), tag + "no Classic maps or Use random tickets buttons")
 	var chips_found: Array = setup_buttons.filter(func(b: Button) -> bool: return b.text.contains("●"))
 	check(chips_found.size() == m.setup_bots, tag + "one chip per bot")
-	if not chips_found.is_empty():
-		var level_before: String = m.setup_bot_level
-		var hold := InputEventMouseButton.new()
-		hold.button_index = MOUSE_BUTTON_LEFT
-		hold.pressed = true
-		chips_found[0].gui_input.emit(hold)
-		await create_timer(0.7).timeout
-		check(m.setup_bot_level != level_before, tag + "holding a bot changes the bot level")
-		m.setup_bot_level = level_before
+	# Three bots: a plain tap changes only the bot you tapped, every time, and the chips are big enough to hit.
+	m.setup_bots = 3
+	m.setup_bot_levels = [Bot.REGULAR]
+	m._build_setup()
+	await frames(2)
+	chips_found = m.overlay.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text.contains("●"))
+	check(chips_found.size() == 3, tag + "three chips for three bots")
+	if chips_found.size() == 3:
+		check(chips_found.all(func(b: Button) -> bool: return b.size.y >= 52.0 and b.size.x >= 68.0), tag + "bot chips are at least 68x52 (first is %s)" % chips_found[0].size)
+		chips_found[1].pressed.emit()
+		check(m._bot_level(0) == Bot.REGULAR and m._bot_level(1) == Bot.MEDIUM and m._bot_level(2) == Bot.REGULAR, tag + "tapping the second bot changes only that bot")
+		check(chips_found[1].text.begins_with("Medium") and chips_found[0].text.begins_with("Regular"), tag + "the tapped chip shows its new level")
+		chips_found[1].pressed.emit()
+		chips_found[1].pressed.emit()
+		chips_found[1].pressed.emit()
+		check(m._bot_level(1) == Bot.REGULAR, tag + "four taps go all the way round: Hard back to Easy, then Regular")
+		check(HighScore.saved_bot_levels().size() >= 2, tag + "each bot's level is saved")
+		chips_found[2].pressed.emit()
+		m.setup_bots = 3
+		m.setup_board = MapData.NYC
+		m._start_game()
+		await frames(3)
+		check(m.g.players[1].level == Bot.REGULAR and m.g.players[3].level == Bot.MEDIUM, tag + "each bot plays at its own level")
+		m.g = null
+		SavedGame.clear()
+		m._build_setup()
+		await frames(2)
+	# Best pair deals a pair; tapping it again deals another. No separate refresh button.
+	var setup_now: Array = m.overlay.find_children("*", "Button", true, false)
+	check(setup_now.all(func(b: Button) -> bool: return b.text != "↻"), tag + "no refresh button beside the tickets")
+	var best: Array = setup_now.filter(func(b: Button) -> bool: return b.text == "Best pair")
+	check(best.size() == 1, tag + "one Best pair button")
+	if best.size() == 1:
+		best[0].pressed.emit()
+		var first_seed: int = m.setup_route_preview.rng.seed if m.setup_route_preview != null else -1
+		check(m.setup_route_preview != null and best[0].button_pressed, tag + "Best pair deals a pair and stays lit")
+		var changed := false
+		for attempt in 3:  # a reseed could in theory land on the same seed
+			best[0].pressed.emit()
+			if m.setup_route_preview != null and m.setup_route_preview.rng.seed != first_seed:
+				changed = true
+				break
+		check(changed and best[0].button_pressed, tag + "tapping Best pair again deals another pair")
+		m.setup_route_preview = null
+	# A saved game on another board doesn't change the new-game screen's board: it opens on New York City.
+	var saved_path: String = SavedGame.path
+	SavedGame.path = "user://test_phone_board_save.dat"
+	var subway_game := GameState.new(["You", "Ada"], 3, false, MapData.SUBWAY)
+	SavedGame.save(subway_game, {"player_colors": [MapView.PLAYER_COLORS[0], MapView.PLAYER_COLORS[1]]})
+	m.setup_board = MapData.NYC
+	check(m._resume_game(), tag + "the saved subway game comes back")
+	check(m.g != null and m.g.board_id == MapData.SUBWAY, tag + "the resumed game is on the subway board")
+	check(m.setup_board == MapData.NYC, tag + "the new-game screen still starts on New York City")
+	SavedGame.clear()
+	SavedGame.path = saved_path
+	m.g = null
+	m.setup_bots = 1
+	m.setup_bot_levels = [Bot.REGULAR]
 	m._close_overlay()
 	m.setup_bots = 1
 	m.setup_board = MapData.NYC

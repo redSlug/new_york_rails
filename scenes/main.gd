@@ -30,7 +30,7 @@ var game_started_msec := 0  # when the current game began, for the leaderboard t
 var setup_color := 0  # index into MapView.PLAYER_COLORS
 var setup_name := ""  # the human's name; empty plays as "You"
 var setup_bots := 1
-var setup_bot_level := Bot.REGULAR
+var setup_bot_levels: Array = []  # each bot's level (Bot.LEVELS), in seat order; a bot past the end plays the last one's
 var setup_board := MapData.NYC
 var setup_route_preview: GameState
 var compact := false  # phone-sized window: the map fills the screen, controls float at the edges
@@ -148,7 +148,7 @@ func _process(delta: float) -> void:
 
 func _ready() -> void:
 	setup_bots = clampi(HighScore.saved_bots(), 1, MAX_BOTS)
-	setup_bot_level = HighScore.saved_bot_level()
+	setup_bot_levels = HighScore.saved_bot_levels()
 	ThemeDB.fallback_font = load("res://assets/DejaVuSans.ttf")  # the built-in font lacks arrows and stars, and a web build has no system fonts to borrow
 	_build_ui()
 	get_window().size_changed.connect(_apply_layout)
@@ -1111,7 +1111,7 @@ func _build_setup() -> void:
 	color_row.visible = false
 	left.add_child(color_row)
 
-	# Bots: how many, each in the color it will play. Hold a bot to change how good they are.
+	# Bots: how many, each in the color it will play. Tap a bot to change how good that one bot is.
 	left.add_child(_section("Bots"))
 	var bots_row := HBoxContainer.new()
 	bots_row.add_theme_constant_override("separation", 6)
@@ -1124,13 +1124,15 @@ func _build_setup() -> void:
 	var plus := Button.new()
 	plus.text = "+"
 	plus.tooltip_text = "One more bot"
+	var chip_height := 54 if compact else 64
 	for b in [minus, plus]:
-		b.custom_minimum_size = Vector2(field_height, field_height)
+		b.custom_minimum_size = Vector2(field_height, chip_height)
 		b.add_theme_font_size_override("font_size", 20 if compact else 24)
 	bots_row.add_child(minus)
 	bots_row.add_child(chips)
 	bots_row.add_child(plus)
-	var level_note := _section("")
+	var level_note := _section("Tap a bot to make it easier or harder.")
+	level_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(level_note)
 
 	hooks.refresh_bots = func() -> void:
@@ -1141,31 +1143,34 @@ func _build_setup() -> void:
 		for c in MapView.PLAYER_COLORS.size():
 			if c != setup_color:
 				bot_colors.append(MapView.PLAYER_COLORS[c])
-		var strength := Bot.LEVELS.find(setup_bot_level) + 1
 		for i in setup_bots:
 			var chip := Button.new()
 			var col: Color = bot_colors[i]
-			chip.text = "●".repeat(strength) + "○".repeat(Bot.LEVELS.size() - strength)
-			chip.tooltip_text = "Hold to change how good the bots are"
-			chip.custom_minimum_size = Vector2(50 if compact else 62, field_height)
-			chip.add_theme_font_size_override("font_size", 10 if compact else 12)
+			var show_level := func() -> void:
+				var level := _bot_level(i)
+				var strength := Bot.LEVELS.find(level) + 1
+				chip.text = "%s\n%s" % [Bot.LEVEL_NAMES[level], "●".repeat(strength) + "○".repeat(Bot.LEVELS.size() - strength)]
+			show_level.call()
+			chip.tooltip_text = "Tap to make this bot easier or harder"
+			chip.custom_minimum_size = Vector2(70 if compact else 84, chip_height)
+			chip.add_theme_font_size_override("font_size", 12 if compact else 14)
+			chip.focus_mode = Control.FOCUS_NONE
 			for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-				chip.add_theme_stylebox_override(state, _box(col.lightened(0.12) if state.contains("hover") else col))
+				var sb := _box(col.lightened(0.12) if state.contains("hover") else col)
+				sb.set_content_margin_all(4)
+				chip.add_theme_stylebox_override(state, sb)
 			var ink := Color("1b2430") if col.get_luminance() > 0.5 else Color.WHITE
 			for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 				chip.add_theme_color_override(key, ink)
 			if dialog_scroll != null:
 				chip.mouse_filter = Control.MOUSE_FILTER_PASS
-			_on_long_press(chip, func() -> void:
-				level_note.text = "Hold a bot to make the bots easier or harder.",
-				func() -> void:
-					setup_bot_level = Bot.LEVELS[(Bot.LEVELS.find(setup_bot_level) + 1) % Bot.LEVELS.size()]
-					HighScore.save_bot_level(setup_bot_level)
-					hooks.refresh_bots.call())
+			# A plain tap, the same as every other button here: only this bot moves up a level, Hard goes back to Easy.
+			chip.pressed.connect(func() -> void:
+				_set_bot_level(i, Bot.LEVELS[(Bot.LEVELS.find(_bot_level(i)) + 1) % Bot.LEVELS.size()])
+				show_level.call())
 			chips.add_child(chip)
 		minus.disabled = setup_bots <= 1
 		plus.disabled = setup_bots >= MAX_BOTS
-		level_note.text = "%s bots" % Bot.LEVEL_NAMES[setup_bot_level]
 	hooks.refresh_bots.call()
 	minus.pressed.connect(func() -> void:
 		if setup_bots > 1:
@@ -1201,8 +1206,7 @@ func _build_setup() -> void:
 			_build_setup())
 		color_row.add_child(b)
 
-	# Tickets: random, or the best pair of several deals. Another pair comes from the corner button,
-	# far from Random, so a quick second tap can't throw the pair away.
+	# Tickets: random, or the best pair of several deals. Tapping Best pair again deals another pair.
 	var card := PanelContainer.new()
 	var card_style := _panel_style(p.card)
 	card_style.set_border_width_all(1)
@@ -1214,30 +1218,18 @@ func _build_setup() -> void:
 	var card_box := VBoxContainer.new()
 	card_box.add_theme_constant_override("separation", 8)
 	card.add_child(card_box)
-	var head := HBoxContainer.new()
-	card_box.add_child(head)
-	var head_label := _section("Your first tickets")
-	head_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(head_label)
-	var again := Button.new()
-	again.text = "↻"
-	again.tooltip_text = "Another best pair"
-	again.custom_minimum_size = Vector2(36, 32) if compact else Vector2(42, 36)
-	again.add_theme_font_size_override("font_size", 18 if compact else 20)
-	head.add_child(again)
+	card_box.add_child(_section("Your first tickets"))
 	var seg := HBoxContainer.new()
 	seg.add_theme_constant_override("separation", 6)
 	card_box.add_child(seg)
-	var ticket_group := ButtonGroup.new()
 	var random_button := Button.new()
 	random_button.text = "Random"
 	random_button.tooltip_text = "Get your tickets at random when the game starts."
 	var best_button := Button.new()
 	best_button.text = "Best pair"
-	best_button.tooltip_text = "Try several random ticket deals and preview a pair that builds well together."
+	best_button.tooltip_text = "Try several random ticket deals and preview a pair that builds well together. Tap again for another pair."
 	for b in [random_button, best_button]:
-		b.toggle_mode = true
-		b.button_group = ticket_group
+		b.toggle_mode = true  # no ButtonGroup: it would swallow a second tap on Best pair; refresh_preview keeps one lit
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = 36 if compact else 40
 		if compact:
@@ -1252,8 +1244,6 @@ func _build_setup() -> void:
 		var has_offer := setup_route_preview != null
 		random_button.set_pressed_no_signal(not has_offer)
 		best_button.set_pressed_no_signal(has_offer)
-		again.disabled = not has_offer
-		again.modulate.a = 1.0 if has_offer else 0.0
 		if has_offer:
 			var first: Dictionary = setup_route_preview.pending_tickets[0]
 			var second: Dictionary = setup_route_preview.pending_tickets[1]
@@ -1261,16 +1251,14 @@ func _build_setup() -> void:
 			preview_text.text = "%s → %s\n%s → %s" % [first.a, first.b, second.a, second.b]
 			if shared > 0:
 				preview_text.text += "\nShares %d train %s" % [shared, "space" if shared == 1 else "spaces"]
+			preview_text.text += "\nTap Best pair again for another pair."
 		else:
 			preview_text.text = "Dealt at random when the game starts."
 	var deal_best := func() -> void:
 		# The ticket draw is seeded before the starting cards are dealt to the players.
 		setup_route_preview = GameState.new(["You", "Bot"], randi(), true, setup_board)
 		refresh_preview.call()
-	best_button.pressed.connect(func() -> void:
-		if setup_route_preview == null:
-			deal_best.call())
-	again.pressed.connect(deal_best)
+	best_button.pressed.connect(deal_best)
 	random_button.pressed.connect(func() -> void:
 		setup_route_preview = null
 		refresh_preview.call())
@@ -1370,27 +1358,18 @@ func _look_theme(p: Dictionary) -> Theme:
 	return t
 
 
-# Tap: on_tap. Keep a finger or the mouse down half a second: on_hold. Moving off cancels both,
-# so a swipe that starts on it still scrolls.
-func _on_long_press(c: Control, on_tap: Callable, on_hold: Callable) -> void:
-	var state := {"down": false, "start": Vector2.ZERO, "id": 0}
-	c.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
-			if ev.pressed:
-				state.down = true
-				state.start = ev.position
-				state.id += 1
-				var mine: int = state.id
-				get_tree().create_timer(0.5).timeout.connect(func() -> void:
-					if state.down and state.id == mine and is_instance_valid(c):
-						state.down = false
-						on_hold.call())
-			elif state.down:
-				state.down = false
-				if ev.position.distance_to(state.start) < 10.0:
-					on_tap.call()
-		elif ev is InputEventMouseMotion and state.down and ev.position.distance_to(state.start) > 10.0:
-			state.down = false)
+# Bot number i's level on the new-game screen (0 is the first bot). A bot added later starts at the level of the one before it.
+func _bot_level(i: int) -> String:
+	if setup_bot_levels.is_empty():
+		return Bot.REGULAR
+	return setup_bot_levels[mini(i, setup_bot_levels.size() - 1)]
+
+
+func _set_bot_level(i: int, level: String) -> void:
+	while setup_bot_levels.size() < maxi(i + 1, setup_bots):  # write out every bot's level, so the ones after i keep theirs
+		setup_bot_levels.append(_bot_level(setup_bot_levels.size()))
+	setup_bot_levels[i] = level
+	HighScore.save_bot_levels(setup_bot_levels)
 
 
 func _allow_dialog_swipe(box: VBoxContainer) -> void:
@@ -1655,7 +1634,7 @@ func _start_game(friend: Dictionary = {}) -> void:
 	g = GameState.new(names, seed_value, best_opening, setup_board)
 	SavedGame.dropped_old_game = false
 	for i in range(2 if with_friend else 1, g.players.size()):  # the bots; online, seat 1 is your friend
-		g.players[i]["level"] = setup_bot_level
+		g.players[i]["level"] = _bot_level(i - (2 if with_friend else 1))
 	setup_route_preview = null
 	bot_log = {}
 	bot_feed = []
@@ -1704,8 +1683,7 @@ func _resume_game() -> bool:
 		SavedGame.clear()
 		return false
 	game_id += 1
-	g = saved.game
-	setup_board = g.board_id
+	g = saved.game  # the new-game screen keeps its own board: New York City until you pick another
 	HUMAN = 0
 	map_view.my_seat = HUMAN
 	game_online = false
@@ -3399,7 +3377,6 @@ func _begin_joined_game(msg: Dictionary) -> void:
 	_close_ticket_picker()
 	game_id += 1
 	g = game
-	setup_board = g.board_id
 	HUMAN = seat
 	remote_seats = {0: true}
 	game_online = true

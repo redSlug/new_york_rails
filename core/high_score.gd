@@ -111,6 +111,26 @@ static func save_bot_level(level: String) -> void:
 	cfg.save(path)
 
 
+## Each bot's level, in seat order, as picked on the setup screen (tap a bot to change it). Before any bot had
+## its own level, one level covered them all: that one comes back as the first bot's, and the rest follow it.
+static func saved_bot_levels() -> Array:
+	var levels = _load().get_value("player", "bot_levels", [])
+	var out: Array = []
+	if levels is Array:
+		for level in levels:
+			if level in Bot.LEVELS:
+				out.append(level)
+	if out.is_empty():
+		out.append(saved_bot_level())
+	return out
+
+
+static func save_bot_levels(levels: Array) -> void:
+	var cfg := _load()
+	cfg.set_value("player", "bot_levels", levels)
+	cfg.save(path)
+
+
 static func _entries_key(board_id: String) -> String:
 	return "entries" if board_id == MapData.NYC else "entries_" + board_id
 
