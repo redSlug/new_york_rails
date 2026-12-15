@@ -55,7 +55,6 @@ var dialog_rebuild := Callable()  # redraws the open dialog at the new size afte
 var hide_top := false  # phones: hide the player pills / the card strip / the button column for more map
 var hide_bottom := false
 var hide_side := false
-var side_peek: Button
 var hide_all := false  # the "Map only" button: bars, buttons and the ticket strip, leaving just the map
 var cards_peek: PanelContainer  # your cards, just above the ticket picker
 var picker_panel: Control  # the ticket-choice strip while it is open
@@ -66,7 +65,7 @@ var bot_feed: Array = []  # every bot's turns in the order played, newest last: 
 const FEED_TURNS := 30
 var feed_open := false
 var feed_button: Button  # phones: the last bot move, in the button column above the gap
-var hide_all_button: Button  # phones: "Map only", at the bottom of the button column
+var hide_all_button: Button  # phones: "Map only" / "Show UI", one button that stays put at the bottom right
 var feed_corner_button: Button  # desktop: the same button, in the map's top-right corner
 var feed_panel: PanelContainer
 var feed_scroll: ScrollContainer
@@ -315,19 +314,23 @@ func _build_ui() -> void:
 	side.add_child(lines_button)
 	feed_button = _make_feed_button()
 	side.add_child(feed_button)
-	# "Map only" sits at the very bottom of the column, with a gap above it, so reaching for it never opens the bot moves.
-	var gap := Control.new()
-	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	gap.custom_minimum_size = Vector2(0, 12)
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	side.add_child(gap)
+	# "Map only" floats at the bottom right, under the column and clear of the bot-moves button, and is the same
+	# button that says "Show UI" while everything else is hidden, so the same tap goes in and out.
 	hide_all_button = Button.new()
 	hide_all_button.text = "Map only"
 	hide_all_button.tooltip_text = "Hide the bars and buttons, leaving just the map"
-	hide_all_button.custom_minimum_size = Vector2(0, 34)
+	hide_all_button.custom_minimum_size = Vector2(SIDE_W, 34)
 	hide_all_button.focus_mode = Control.FOCUS_NONE
-	hide_all_button.pressed.connect(_set_hide_all.bind(true))
-	side.add_child(hide_all_button)
+	hide_all_button.visible = false
+	hide_all_button.add_theme_font_size_override("font_size", 15)
+	for state in ["normal", "hover", "pressed"]:
+		var alpha: float = {"normal": 0.62, "hover": 0.78, "pressed": 0.9}[state]
+		var sb := _box(Color(0.12, 0.17, 0.24, alpha))
+		sb.border_color = Color(1, 1, 1, 0.55)
+		hide_all_button.add_theme_stylebox_override(state, sb)
+	hide_all_button.pressed.connect(func() -> void: _set_hide_all(not hide_all))
+	add_child(hide_all_button)
+	hide_all_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	feed_corner_button = _make_feed_button()
 	add_child(feed_corner_button)
 	feed_corner_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -346,17 +349,6 @@ func _build_ui() -> void:
 	feed_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	feed_list.add_theme_constant_override("separation", 7)
 	feed_scroll.add_child(feed_list)
-	side_peek = Button.new()  # what is left of the side column when it is hidden
-	side_peek.text = "Show UI"
-	side_peek.custom_minimum_size = Vector2(84, 40)
-	side_peek.visible = false
-	side_peek.pressed.connect(_set_hide_all.bind(false))
-	add_child(side_peek)
-	side_peek.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	side_peek.offset_left = -92
-	side_peek.offset_right = -8
-	side_peek.offset_top = 8
-	side_peek.offset_bottom = 48
 
 	tray = PanelContainer.new()
 	tray.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.97)))
@@ -531,7 +523,9 @@ func _place_map() -> void:
 	top_frame.visible = not top
 	bar_frame.visible = not bottom and not (compact and picker_panel != null)  # phones: the ticket picker sits in its place
 	side.visible = compact and not side_hidden
-	side_peek.visible = side_hidden
+	hide_all_button.visible = compact
+	hide_all_button.text = "Show UI" if hide_all else "Map only"
+	hide_all_button.tooltip_text = "Bring the bars and buttons back" if hide_all else "Hide the bars and buttons, leaving just the map"
 	var inset := _inset()
 	var right := _frame_right()
 	top_frame.offset_left = 8.0 + inset.w
@@ -546,10 +540,10 @@ func _place_map() -> void:
 	side.offset_right = -8.0 - inset.y
 	side.offset_top = 8.0 + inset.x
 	side.offset_bottom = -(8.0 + inset.z)
-	side_peek.offset_left = -92.0 - inset.y
-	side_peek.offset_right = -8.0 - inset.y
-	side_peek.offset_top = 8.0 + inset.x
-	side_peek.offset_bottom = 48.0 + inset.x
+	hide_all_button.offset_left = -(SIDE_W + 8.0) - inset.y
+	hide_all_button.offset_right = -8.0 - inset.y
+	hide_all_button.offset_top = -(42.0 + inset.z)
+	hide_all_button.offset_bottom = -(8.0 + inset.z)
 	map_view.offset_left = inset.w
 	map_view.offset_right = (right + 8.0) if compact else 0.0
 	map_view.offset_top = (inset.x if top else inset.x + top_frame.get_combined_minimum_size().y + 8.0) if compact else top_frame.get_combined_minimum_size().y + 14.0

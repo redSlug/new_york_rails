@@ -208,10 +208,21 @@ func phone_at(screen: Vector2i) -> void:
 	# The bot-moves list starts closed; "Map only" is the last button in the column, at the bottom, apart from it.
 	check(not m.feed_open and not m.feed_panel.visible, tag + "the bot-moves list is closed by default")
 	var column: Array = m.side.get_children()
-	check(column.back() == m.hide_all_button, tag + "Map only is the last button in the column")
+	check(not column.has(m.hide_all_button), tag + "Map only floats on its own, outside the column")
 	var map_only_rect: Rect2 = m.hide_all_button.get_global_rect()
 	check(map_only_rect.end.y >= screen.y - 20.0, tag + "Map only sits at the bottom of the screen (ends at %d)" % map_only_rect.end.y)
 	check(map_only_rect.position.y - m.feed_button.get_global_rect().end.y >= 12.0, tag + "a gap between the bot-moves button and Map only")
+	# "Map only" is one button that stays where it is: it just says "Show UI" while the rest is hidden.
+	var toggle: Button = m.hide_all_button
+	check(toggle.visible and toggle.text == "Map only", tag + "the Map only button shows on a phone")
+	toggle.pressed.emit()
+	await frames(3)
+	check(m.hide_all and toggle.visible and toggle.text == "Show UI" and not m.side.visible, tag + "tapping Map only hides the UI and the button says Show UI")
+	check(toggle.get_global_rect() == map_only_rect, tag + "Show UI is in exactly the same place as Map only")
+	toggle.pressed.emit()
+	await frames(3)
+	check(not m.hide_all and m.side.visible and toggle.text == "Map only", tag + "tapping Show UI brings everything back")
+	check(toggle.get_global_rect() == map_only_rect, tag + "and the button hasn't moved")
 	# A bot's card draws show as colored squares on the bot-moves button: the color for face-up, gray ? for blind.
 	m.bot_feed.append({"who": 1, "events": [{"kind": "up", "color": MapData.COLORS[0]}, {"kind": "down"}]})
 	m._refresh_feed()
