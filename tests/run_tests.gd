@@ -254,7 +254,28 @@ func test_play_nudges() -> void:
 	HighScore.path = real_path
 
 
+func test_nyc_facts() -> void:
+	var real_path := HighScore.path
+	HighScore.path = "user://test_facts.cfg"
+	DirAccess.remove_absolute(HighScore.path)
+	check(NycFacts.FACTS.size() == 48, "48 game-over facts")
+	for f in NycFacts.FACTS:
+		check(f.size() == 5 and f.all(func(x): return str(x) != ""), "every fact has a headline, detail, go line, page and title: " + str(f[0]))
+	check(HighScore.last_fact() == -1, "no fact shown yet")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var prev := -1
+	for i in 60:
+		var e := NycFacts.pick(rng)
+		check(e.index != prev and e.url.begins_with("https://en.wikipedia.org/wiki/"), "a fact is never the same twice in a row")
+		prev = e.index
+	check(HighScore.last_fact() == prev, "the last fact shown is remembered")
+	DirAccess.remove_absolute(HighScore.path)
+	HighScore.path = real_path
+
+
 func _init() -> void:
+	test_nyc_facts()
 	for board_id in MapData.BOARDS:
 		test_board_geometry(board_id)
 	test_extra_boards()

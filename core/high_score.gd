@@ -66,6 +66,17 @@ static func set_win_celebration(style: String) -> void:
 	cfg.save(path)
 
 
+## The game-over fact shown last (an index into NycFacts.FACTS), so the next game shows a different one. -1 if none yet.
+static func last_fact() -> int:
+	return int(_load().get_value("facts", "last", -1))
+
+
+static func save_last_fact(index: int) -> void:
+	var cfg := _load()
+	cfg.set_value("facts", "last", index)
+	cfg.save(path)
+
+
 ## One-time hints: true once the tip called `id` has been shown.
 static func seen_tip(id: String) -> bool:
 	return bool(_load().get_value("tips", id, false))

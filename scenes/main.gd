@@ -74,6 +74,7 @@ var game_id := 0  # bumped on restart so a stale bot loop exits
 var celebration_fx: CelebrationFx
 var last_human_claim := -1
 var game_over_place := -1
+var game_over_fact := {}  # the New York fact on the game-over screen, kept so a resize shows the same one
 var claim_bar: PanelContainer  # phones: "Build this route?" after tapping one, so a stray tap never spends cards
 var claim_label: Label
 var building := false  # set while Build is pressed, so the tap goes through
@@ -1533,6 +1534,16 @@ func _show_on_break() -> void:
 
 
 # What to do next, in big type: the screen after a game and the leaderboard end on it.
+func _wrapped(text: String, font_size: int, width: float, color: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = width
+	return l
+
+
 func _suggestion() -> Label:
 	var l := Label.new()
 	l.text = "Time for a break? Try %s." % Activities.pick()
@@ -1650,6 +1661,7 @@ func _start_game(friend: Dictionary = {}) -> void:
 	feed_open = false  # the bot-moves list starts closed; its button opens it
 	last_human_claim = -1
 	game_over_place = -1
+	game_over_fact = {}
 	if celebration_fx != null:
 		celebration_fx.clear_all()
 	map_view.reset_ticket_view()
@@ -1698,6 +1710,7 @@ func _resume_game() -> bool:
 	map_view.my_seat = HUMAN
 	game_online = false
 	game_over_place = -1
+	game_over_fact = {}
 	game_started_msec = Time.get_ticks_msec() - int(extra.get("elapsed", 0)) * 1000
 	map_view.reset_view()
 	map_view.claim_style = HighScore.train_style()  # the Settings pick, also for a game saved before it changed
@@ -2912,15 +2925,12 @@ func _show_game_over() -> void:
 			p.add_theme_stylebox_override("panel", win_sb)
 		map_view.set_victory_glow(true)
 		celebration_fx.start_victory(win_style, _human_color())
-	var title := Label.new()
-	title.add_theme_font_size_override("font_size", 20 if compact else 24)
-	if human_won:  # "You" takes a different verb than a bot's name does
-		title.text = "★ Game over — You win!" if win_style != "off" else "Game over — You win!"
-	else:
-		title.text = "Game over — %s wins!" % g.players[scores[0].player].name
-	box.add_child(title)
-	box.add_child(_section(g.board.title))
 	var mine: int = scores.filter(func(sc): return sc.player == HUMAN)[0].total
+	var my_rank := 1
+	for s in scores:
+		if s.player == HUMAN:
+			break
+		my_rank += 1
 	var opponents: Array = []
 	for i in g.players.size():
 		if i != HUMAN:
@@ -2929,25 +2939,113 @@ func _show_game_over() -> void:
 		game_over_place = HighScore.submit(mine, opponents.size(), g.players[HUMAN].name, opponents,
 			(Time.get_ticks_msec() - game_started_msec) / 1000, 0, g.board_id)
 	var place := game_over_place
-	var best_label := Label.new()
 	var top_best := HighScore.best(g.board_id)
+	var score_line := ""
 	if place == 1:
-		best_label.text = "New high score: %d!" % mine
+		score_line = "New high score: %d!" % mine
 	elif place > 1:
-		best_label.text = "%d pts — #%d on the leaderboard" % [mine, place]
+		score_line = "%d pts — #%d on the leaderboard" % [mine, place]
 	else:
-		best_label.text = "Your score: %d" % mine if top_best.is_empty() else "Your score: %d   ·   best: %d" % [mine, top_best.score]
+		score_line = "Your score: %d" % mine if top_best.is_empty() else "Your score: %d   ·   best: %d" % [mine, top_best.score]
+	if game_over_fact.is_empty():
+		game_over_fact = NycFacts.pick()
+	var wrap_w := minf(640.0, last_dp.x - 80.0) if compact else 640.0
+	box.add_child(_section("Game over · " + g.board.title))
+	# The fact is the star: a subway-sign card with the score small on top.
+	var sign_panel := PanelContainer.new()
+	var sign_sb := StyleBoxFlat.new()
+	sign_sb.bg_color = Color("161616")
+	sign_sb.set_corner_radius_all(16)
+	sign_sb.set_border_width_all(4)
+	sign_sb.border_color = Color.WHITE
+	sign_sb.set_content_margin_all(14 if compact else 22)
+	sign_panel.add_theme_stylebox_override("panel", sign_sb)
+	box.add_child(sign_panel)
+	var sign := VBoxContainer.new()
+	sign.add_theme_constant_override("separation", 10)
+	sign_panel.add_child(sign)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	sign.add_child(head)
+	var bullet := PanelContainer.new()
+	var bullet_sb := StyleBoxFlat.new()
+	bullet_sb.bg_color = Color("ffd400") if human_won else Color("a4b7cc")
+	bullet_sb.set_corner_radius_all(30)
+	bullet.add_theme_stylebox_override("panel", bullet_sb)
+	bullet.custom_minimum_size = Vector2(48, 48) if compact else Vector2(56, 56)
+	var rank_label := Label.new()
+	rank_label.text = str(my_rank)
+	rank_label.add_theme_font_size_override("font_size", 26 if compact else 32)
+	rank_label.add_theme_color_override("font_color", Color("161616"))
+	rank_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rank_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	bullet.add_child(rank_label)
+	head.add_child(bullet)
+	var head_text := VBoxContainer.new()
+	head.add_child(head_text)
+	var title := Label.new()
+	title.add_theme_font_size_override("font_size", 20 if compact else 24)
+	if human_won:  # "You" takes a different verb than a bot's name does
+		title.text = "★ You win!" if win_style != "off" else "You win!"
+	else:
+		title.text = "%s wins" % g.players[scores[0].player].name
+	head_text.add_child(title)
+	var best_label := Label.new()
+	best_label.text = score_line
+	best_label.add_theme_font_size_override("font_size", 15 if compact else 18)
 	best_label.add_theme_color_override("font_color", Color("ffd400") if place > 0 else Color(1, 1, 1, 0.75))
-	box.add_child(best_label)
+	head_text.add_child(best_label)
+	sign.add_child(HSeparator.new())
+	var know := Label.new()
+	know.text = "DID YOU KNOW?"
+	know.add_theme_font_size_override("font_size", 13 if compact else 15)
+	know.modulate = Color(1, 1, 1, 0.75)
+	sign.add_child(know)
+	sign.add_child(_wrapped(game_over_fact.headline, 26 if compact else 36, wrap_w, Color.WHITE))
+	sign.add_child(_wrapped(game_over_fact.detail, 16 if compact else 20, wrap_w, Color(1, 1, 1, 0.9)))
+	var go_panel := PanelContainer.new()
+	var go_sb := StyleBoxFlat.new()
+	go_sb.bg_color = Color("ffd400")
+	go_sb.set_corner_radius_all(12)
+	go_sb.set_content_margin_all(12 if compact else 16)
+	go_panel.add_theme_stylebox_override("panel", go_sb)
+	sign.add_child(go_panel)
+	var go_box := VBoxContainer.new()
+	go_panel.add_child(go_box)
+	var next_stop := Label.new()
+	next_stop.text = "NEXT STOP"
+	next_stop.add_theme_font_size_override("font_size", 13 if compact else 14)
+	next_stop.add_theme_color_override("font_color", Color("161616"))
+	go_box.add_child(next_stop)
+	go_box.add_child(_wrapped(game_over_fact.go, 18 if compact else 22, wrap_w - 40.0, Color("161616")))
+	var wiki := Button.new()
+	wiki.text = "Read more on Wikipedia: %s" % game_over_fact.page
+	wiki.flat = true
+	wiki.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	wiki.add_theme_color_override("font_color", Color("ffd400"))
+	wiki.add_theme_color_override("font_hover_color", Color.WHITE)
+	wiki.pressed.connect(func() -> void: OS.shell_open(game_over_fact.url))
+	sign.add_child(wiki)
+	# The full score breakdown stays one tap away.
+	var details := VBoxContainer.new()
+	details.visible = false
 	var rank := 1
 	for s in scores:
 		var l := Label.new()
 		l.text = "%d. %s — %d pts   (routes %d, tickets %+d [%d/%d done], longest +%d [%d])" % [
 			rank, g.players[s.player].name, s.total, s.routes, s.tickets, s.done,
 			g.players[s.player].tickets.size(), s.longest, s.longest_len]
-		box.add_child(l)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = wrap_w
+		details.add_child(l)
 		rank += 1
-	box.add_child(_suggestion())
+	var details_btn := Button.new()
+	details_btn.text = "Score details"
+	details_btn.flat = true
+	details_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	details_btn.pressed.connect(func() -> void: details.visible = not details.visible)
+	box.add_child(details_btn)
+	box.add_child(details)
 	if update_check != null and update_check.is_ready():
 		box.add_child(_update_button())
 	var has_fanfare := human_won and win_style != "off"
@@ -3561,6 +3659,7 @@ func _begin_joined_game(msg: Dictionary) -> void:
 	feed_open = false  # the bot-moves list starts closed; its button opens it
 	last_human_claim = -1
 	game_over_place = -1
+	game_over_fact = {}
 	if celebration_fx != null:
 		celebration_fx.clear_all()
 	busy = false
