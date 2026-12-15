@@ -23,7 +23,11 @@
 	}
 
 	function iceServers() {
-		var servers = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.relay.metered.ca:80' }];
+		// PeerJS's own free TURN relay (the one PeerJS uses when given no list) carries the game when the two browsers
+		// can't reach each other directly, as on many phone networks. Giving PeerJS a list replaces its own, so it is
+		// listed here again; without it a friend on such a network got stuck at "Joining" with no relay to fall back on.
+		var servers = [{ urls: 'stun:stun.l.google.com:19302' },
+			{ urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }];
 		if (hasTurn()) {
 			['turn:global.relay.metered.ca:80', 'turn:global.relay.metered.ca:80?transport=tcp',
 				'turn:global.relay.metered.ca:443', 'turns:global.relay.metered.ca:443?transport=tcp'].forEach(function (url) {
@@ -53,6 +57,12 @@
 	// A page hidden at least this long may come back with a server link that looks open but is dead (phones, iOS Safari
 	// above all, don't always say so): start a fresh one.
 	var HIDDEN_MS = 2000;
+	// The host's game answered but the direct link hasn't opened this long after: start the link over (a new try can
+	// take another route, such as the relay). After LINK_TRIES such tries, say so instead of "Joining" for ever.
+	var LINK_MS = 10000;
+	var LINK_TRIES = 3;
+	// joining: what to do when our link fails before it opened (set by join, cleared by leave)
+	var onLinkFail = null;
 
 	function makePeer(id) {
 		var options = Object.assign({}, window.nyrPeerServer || {}, { config: { iceServers: iceServers() } }); // nyrPeerServer: a test hook for a local PeerJS server
@@ -156,6 +166,10 @@
 			}
 		});
 		c.on('error', function (e) {
+			if (conn === c && !c.open && onLinkFail) {
+				onLinkFail(c); // joining: knock again, or say it can't be done
+				return;
+			}
 			// a broken link is as good as a closed one: the game can't go on over it
 			if (conn === c) {
 				conn = null;
@@ -170,6 +184,10 @@
 		if (type === 'webrtc') {
 			// A WebRTC hitch on some connection (also a turned-away third player's). If ours never opened, joining failed;
 			// if it is open, it either carries on or its own 'close' follows.
+			if (conn && !conn.open && onLinkFail) {
+				onLinkFail(conn);
+				return;
+			}
 			if (conn && !conn.open) {
 				var c = conn;
 				conn = null;
@@ -190,6 +208,7 @@
 		var p = peer;
 		conn = null;
 		peer = null;
+		onLinkFail = null;
 		events = [];
 		if (c) {
 			c.close();
@@ -200,6 +219,78 @@
 			clearTimeout(p._nyrKnock);
 			p.destroy();
 		}
+	}
+
+	// "Join with a code" on a phone: the code box is a plain web text box pinned to the top of what's still visible, not
+	// a box inside the game's picture. A phone in landscape gives the keyboard most of the screen, and the game's own box
+	// ended up under it; the browser keeps its own focused box in view and shows what's typed as it's typed.
+	var codeBar = null;
+
+	function placeCodeBar() {
+		if (!codeBar) {
+			return;
+		}
+		var vv = window.visualViewport;
+		codeBar.style.top = (vv ? vv.offsetTop : 0) + 'px';
+		codeBar.style.left = (vv ? vv.offsetLeft : 0) + 'px';
+		codeBar.style.width = (vv ? vv.width : window.innerWidth) + 'px';
+	}
+
+	function makeCodeBar() {
+		var bar = document.createElement('form');
+		bar.id = 'nyr-code-bar';
+		bar.setAttribute('autocomplete', 'off');
+		bar.style.cssText = 'position:fixed;z-index:1000;box-sizing:border-box;display:none;flex-wrap:wrap;align-items:center;' +
+			'gap:8px;padding:8px 10px;background:#1b2430;border-bottom:2px solid #ffd400;font-family:system-ui,sans-serif;' +
+			'padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right));';
+		var input = document.createElement('input');
+		input.type = 'text';
+		input.setAttribute('autocapitalize', 'characters');
+		input.setAttribute('autocorrect', 'off');
+		input.setAttribute('spellcheck', 'false');
+		input.setAttribute('enterkeyhint', 'go');
+		input.setAttribute('aria-label', "Your friend's code");
+		input.placeholder = 'Code, like K7QXR';
+		input.style.cssText = 'flex:1 1 160px;min-width:0;height:44px;box-sizing:border-box;padding:0 12px;font-size:24px;' +
+			'letter-spacing:2px;text-transform:uppercase;text-align:center;border-radius:8px;border:2px solid #a4b7cc;' +
+			'background:#0f1620;color:#fff;outline:none;';
+		function button(text, main) {
+			var b = document.createElement('button');
+			b.type = main ? 'submit' : 'button';
+			b.textContent = text;
+			b.style.cssText = 'height:44px;padding:0 16px;font-size:18px;font-weight:600;border-radius:8px;border:none;' +
+				(main ? 'background:#ffd400;color:#1b2430;' : 'background:#293746;color:#fff;');
+			return b;
+		}
+		var join = button('Join', true);
+		var close = button('Close', false);
+		var note = document.createElement('div');
+		note.style.cssText = 'flex:1 0 100%;color:#ffd400;font-size:15px;display:none;';
+		bar.appendChild(input);
+		bar.appendChild(join);
+		bar.appendChild(close);
+		bar.appendChild(note);
+		bar.addEventListener('submit', function (e) {
+			e.preventDefault();
+			var text = input.value;
+			window.nyrNet.hideCode();
+			emit('typed', text);
+		});
+		input.addEventListener('input', function () {
+			emit('typing', input.value);
+		});
+		close.addEventListener('click', function () {
+			window.nyrNet.hideCode();
+			emit('typing', input.value);
+		});
+		bar._nyrInput = input;
+		bar._nyrNote = note;
+		document.body.appendChild(bar);
+		if (window.visualViewport) {
+			window.visualViewport.addEventListener('resize', placeCodeBar);
+			window.visualViewport.addEventListener('scroll', placeCodeBar);
+		}
+		return bar;
 	}
 
 	window.nyrNet = {
@@ -256,7 +347,18 @@
 			var p = makePeer();
 			var until = 0;
 			var waiting = false;
+			var told = {}; // progress already shown: 'no-answer', 'linking'
+			var linkTries = 0;
 			peer = p;
+			function tell(what) {
+				if (!told[what]) {
+					told[what] = true;
+					emit(what);
+				}
+			}
+			function answered(c) {
+				return !!(c.peerConnection && c.peerConnection.remoteDescription); // the host's game did answer the knock
+			}
 			function knock() {
 				if (p !== peer) {
 					return;
@@ -269,14 +371,44 @@
 				}
 				var c = p.connect(PREFIX + code, { reliable: true });
 				wire(c);
-				// no answer at all: the knock was lost on the way (a dead server link on either side); knock again
 				p._nyrKnock = setTimeout(function () {
-					var answered = c.peerConnection && c.peerConnection.remoteDescription; // the host's game did answer: let the link finish
-					if (p === peer && conn === c && !c.open && !answered && Date.now() < until && !p.disconnected) {
+					if (p !== peer || conn !== c || c.open) {
+						return;
+					}
+					if (answered(c)) {
+						// the host's game is there and answered; the two browsers are still finding a way to each other
+						tell('linking');
+						p._nyrKnock = setTimeout(function () {
+							if (p === peer && conn === c && !c.open) {
+								linkFailed(c);
+							}
+						}, window.nyrLinkMs || LINK_MS);
+						return;
+					}
+					// no answer at all: the knock was lost on the way (a dead server link on either side), or the host's
+					// page is asleep (a phone in another app, or the same phone hosting in another tab); knock again
+					tell('no-answer');
+					if (Date.now() < until && !p.disconnected) {
 						knock();
 					}
 				}, window.nyrKnockAnswerMs || KNOCK_ANSWER_MS);
 			}
+			// our link to the host's game broke or never opened: try a fresh one a few times, then say so
+			function linkFailed(c) {
+				if (p !== peer || conn !== c) {
+					return;
+				}
+				clearTimeout(p._nyrKnock);
+				if (++linkTries < LINK_TRIES && Date.now() < until) {
+					emit('retrying');
+					knock();
+					return;
+				}
+				conn = null;
+				c.close();
+				emit('error', 'no-link');
+			}
+			onLinkFail = linkFailed;
 			p.on('open', function () {
 				if (p !== peer) {
 					return;
@@ -315,6 +447,37 @@
 			return false;
 		},
 		leave: leave,
+		// shows the code bar with text already typed (and a line under it, such as why the last try didn't work) and puts
+		// the cursor in it. Typing comes back as 'typing' events, Join as a 'typed' event.
+		askCode: function (text, message) {
+			if (!codeBar) {
+				codeBar = makeCodeBar();
+			}
+			var input = codeBar._nyrInput;
+			if (codeBar.style.display !== 'none' && !text && !message) {
+				placeCodeBar(); // already up (the game redrew its screen, say as the keyboard came up): leave the typing alone
+				return;
+			}
+			input.value = text || '';
+			codeBar._nyrNote.textContent = message || '';
+			codeBar._nyrNote.style.display = message ? 'block' : 'none';
+			codeBar.style.display = 'flex';
+			placeCodeBar();
+			try {
+				input.focus({ preventScroll: true }); // some phones only bring the keyboard up when the box itself is tapped
+			} catch (e) {
+				input.focus();
+			}
+		},
+		hideCode: function () {
+			if (codeBar && codeBar.style.display !== 'none') {
+				codeBar._nyrInput.blur();
+				codeBar.style.display = 'none';
+			}
+		},
+		codeShowing: function () {
+			return !!codeBar && codeBar.style.display !== 'none';
+		},
 		wake: wake, // what the page does when it comes back to the screen; also a test hook
 		poll: function () {
 			var out = events;

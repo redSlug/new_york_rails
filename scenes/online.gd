@@ -12,6 +12,11 @@ signal failed(reason: String)  # in words for the player
 signal shared(how: String)  # "shared", "copied", "failed", "code-copied" or "code-failed"
 signal waiting  # joining: the friend's game isn't on the server right now; still trying
 signal pasted(text: String)  # what paste() read from the clipboard ("" if the browser said no)
+## joining, how it's going: "no-answer" (the friend's game hasn't answered the knock yet), "linking" (it answered; the two
+## browsers are still finding a way to each other) or "retrying" (that link didn't open; starting a new one)
+signal progress(kind: String)
+signal typing(text: String)  # the web code box (ask_code) changed, or was closed with this in it
+signal typed(text: String)  # Join in the web code box
 
 const POLL_SECONDS := 0.05
 
@@ -57,6 +62,16 @@ func copy_code(code: String) -> void:
 
 func paste() -> void:
 	JavaScriptBridge.eval("nyrNet.paste()")
+
+
+## The web page's own code box, pinned to the top of the screen above a phone's keyboard (see net.js askCode).
+func ask_code(text: String, message := "") -> void:
+	JavaScriptBridge.eval("nyrNet.askCode(%s, %s)" % [JSON.stringify(text), JSON.stringify(message)])
+
+
+func hide_code() -> void:
+	if available():
+		JavaScriptBridge.eval("nyrNet.hideCode()")
 
 
 ## A room code from whatever the friend typed or pasted: the code itself, any case, or a whole invite link.
@@ -117,6 +132,12 @@ func _process(delta: float) -> void:
 				waiting.emit()
 			"pasted":
 				pasted.emit(data)
+			"no-answer", "linking", "retrying":
+				progress.emit(str(e.get("type")))
+			"typing":
+				typing.emit(data)
+			"typed":
+				typed.emit(data)
 			"error":
 				failed.emit(_explain(data))
 
@@ -127,6 +148,8 @@ static func _explain(kind: String) -> String:
 			return "That game isn't open any more. Ask your friend for a new link."
 		"network", "server-error", "socket-error", "socket-closed":
 			return "Couldn't reach the game server. Check your connection and try again."
+		"no-link":
+			return "Found your friend's game, but your two devices couldn't connect. Some phone networks block this: try both on Wi-Fi, then tap Try again."
 		"browser-incompatible", "webrtc":
 			return "This browser can't play online."
 	return "Something went wrong with the connection (%s)." % kind
