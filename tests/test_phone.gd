@@ -195,6 +195,38 @@ func phone_at(screen: Vector2i) -> void:
 	check(m.g.claimed.get(target, -1) == m.HUMAN, tag + "Build claims it")
 	check(not m.claim_bar.visible, tag + "Build closes the bar")
 
+	# Your own turns are kept for your summary, and tapping your own player shows them.
+	check(not m.my_log.is_empty() and m.my_log.back().back().kind == "claim", tag + "your claim is in your own turn record")
+	m._show_moves(m.HUMAN)
+	await frames(2)
+	var summary_texts: Array = m.overlay.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+	check(summary_texts.any(func(t: String) -> bool: return t.begins_with("Claimed")), tag + "your summary lists your claim: %s" % [summary_texts])
+	check(not summary_texts.has("Your own turns aren't recorded."), tag + "your summary no longer says your turns aren't recorded")
+	m._close_overlay()
+	await frames(2)
+
+	# The bot-moves list starts closed; "Map only" is the last button in the column, at the bottom, apart from it.
+	check(not m.feed_open and not m.feed_panel.visible, tag + "the bot-moves list is closed by default")
+	var column: Array = m.side.get_children()
+	check(column.back() == m.hide_all_button, tag + "Map only is the last button in the column")
+	var map_only_rect: Rect2 = m.hide_all_button.get_global_rect()
+	check(map_only_rect.end.y >= screen.y - 20.0, tag + "Map only sits at the bottom of the screen (ends at %d)" % map_only_rect.end.y)
+	check(map_only_rect.position.y - m.feed_button.get_global_rect().end.y >= 12.0, tag + "a gap between the bot-moves button and Map only")
+	# A bot's card draws show as colored squares on the bot-moves button: the color for face-up, gray ? for blind.
+	m.bot_feed.append({"who": 1, "events": [{"kind": "up", "color": MapData.COLORS[0]}, {"kind": "down"}]})
+	m._refresh_feed()
+	await frames(2)
+	var squares: Array = m.feed_button.get_node("Face").find_children("*", "PanelContainer", true, false)
+	check(squares.size() == 2, tag + "two squares for two cards drawn (got %d)" % squares.size())
+	check(not m.feed_panel.visible, tag + "a new bot move doesn't open the list")
+	m.feed_button.pressed.emit()
+	await frames(2)
+	check(m.feed_panel.visible, tag + "the bot-moves button opens the list")
+	m.feed_button.pressed.emit()
+	await frames(1)
+	m.bot_feed.pop_back()
+	m._refresh_feed()
+
 	# Tap a ticket chip: zoom onto its two ends; tap again: the whole map.
 	await frames(2)
 	var chips: Array = m.ticket_line.get_children()
