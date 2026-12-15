@@ -93,6 +93,7 @@ var net_rev := 0  # the newest game version sent or applied; anything older that
 var net_code := ""  # the room code being hosted or joined
 var net_status := ""  # the line the invite / joining dialog shows
 var net_typed := ""  # what's in the "Join with a code" box, kept across rebuilds
+var net_code_box: Button = null  # on phones: shows what's typed in the web page's code box (Online.ask_code); a tap opens it
 var net_screen := ""  # "invite" or "joining" while that dialog is up
 var net_bots := 0  # bots in an online game, besides the two of you
 var update_check: UpdateCheck  # web: notices a newer deploy while the app stays open
@@ -173,6 +174,9 @@ func _ready() -> void:
 	online.shared.connect(_on_net_shared)
 	online.waiting.connect(_on_net_waiting)
 	online.pasted.connect(_on_net_pasted)
+	online.progress.connect(_on_net_progress)
+	online.typing.connect(_on_net_typing)
+	online.typed.connect(_on_net_typed)
 	var invite := online.take_invite()
 	if invite != "":
 		_join_friend(invite)  # opened from a friend's invite link: straight into their game
@@ -3211,6 +3215,7 @@ func _host_friend_game() -> void:
 
 
 func _join_friend(code: String) -> void:
+	online.hide_code()
 	_leave_online()
 	net_host = false
 	net_code = code
@@ -3354,15 +3359,27 @@ func _show_join_code() -> void:
 	box.custom_minimum_size = Vector2(0 if compact else 480.0, 0)
 	_net_dialog_title(box, "Join a friend's game")
 	box.add_child(_section("Type the code on your friend's screen, or paste their link."))
-	var field := LineEdit.new()
-	field.text = net_typed
-	field.placeholder_text = "Code, like K7QXR"
-	field.add_theme_font_size_override("font_size", 26 if compact else 30)
-	field.custom_minimum_size = Vector2(0, 52)
-	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	field.text_changed.connect(func(t: String) -> void: net_typed = t)
-	field.text_submitted.connect(func(t: String) -> void: _join_typed(t))
-	box.add_child(field)
+	var field: LineEdit = null
+	net_code_box = null
+	if _web_code_box():
+		# On a phone the keyboard can take most of the screen (all of it in landscape) and cover a box in here, so the
+		# typing happens in the page's own box at the top of the screen; this just shows what's in it.
+		net_code_box = Button.new()
+		net_code_box.add_theme_font_size_override("font_size", 26 if compact else 30)
+		net_code_box.custom_minimum_size = Vector2(0, 52)
+		net_code_box.pressed.connect(func() -> void: online.ask_code(net_typed))
+		_show_typed_code()
+		box.add_child(net_code_box)
+	else:
+		field = LineEdit.new()
+		field.text = net_typed
+		field.placeholder_text = "Code, like K7QXR"
+		field.add_theme_font_size_override("font_size", 26 if compact else 30)
+		field.custom_minimum_size = Vector2(0, 52)
+		field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		field.text_changed.connect(func(t: String) -> void: net_typed = t)
+		field.text_submitted.connect(func(t: String) -> void: _join_typed(t))
+		box.add_child(field)
 	if net_status != "":
 		var status := Label.new()
 		status.text = net_status
@@ -3390,11 +3407,43 @@ func _show_join_code() -> void:
 	back.text = "Back"
 	back.custom_minimum_size = Vector2(0, 44)
 	back.pressed.connect(func() -> void:
+		online.hide_code()
 		net_screen = ""
+		net_code_box = null
 		_build_setup())
 	box.add_child(back)
 	if net_typed == "":
-		field.grab_focus.call_deferred()  # brings up the keyboard on phones
+		if field != null:
+			field.grab_focus.call_deferred()  # brings up the keyboard on phones
+		else:
+			online.ask_code("")
+
+
+## Phones and tablets type the code in the web page's own box (see _show_join_code).
+func _web_code_box() -> bool:
+	return Online.available() and (compact or DisplayServer.is_touchscreen_available())
+
+
+func _show_typed_code() -> void:
+	if net_code_box == null or not is_instance_valid(net_code_box):
+		return
+	var shown := net_typed.strip_edges().to_upper()
+	net_code_box.text = shown if shown != "" else "Tap to type the code"
+	net_code_box.add_theme_color_override("font_color", Color.WHITE if shown != "" else Color(1, 1, 1, 0.55))
+
+
+func _on_net_typing(text: String) -> void:
+	if net_screen != "code":
+		return
+	net_typed = text
+	_show_typed_code()
+
+
+func _on_net_typed(text: String) -> void:
+	if net_screen != "code":
+		return
+	net_typed = text
+	_join_typed(text)
 
 
 func _join_typed(text: String) -> void:
@@ -3405,6 +3454,8 @@ func _join_typed(text: String) -> void:
 		net_typed = text
 		net_status = "Type the code from your friend's screen first." if code == "" else "That code is too short. Codes have 5 letters and numbers."
 		_show_join_code()
+		if net_code_box != null:
+			online.ask_code(text, net_status)  # back to the box at the top, with why
 		return
 	_join_friend(code)
 
@@ -3424,6 +3475,21 @@ func _on_net_waiting() -> void:
 	if net_screen == "joining" and not net_host:
 		net_status = "Your friend's game isn't open on their screen right now. Still trying… ask them to switch back to New York Rails and keep it open."
 		_refresh_net_dialog()
+
+
+func _on_net_progress(kind: String) -> void:
+	if net_screen != "joining" or net_host:
+		return
+	match kind:
+		"no-answer":
+			net_status = "Your friend's game hasn't answered yet. Still trying… It has to be open on your friend's screen, on another phone or computer (one phone can't host and join at once)."
+		"linking":
+			net_status = "Found your friend's game. Connecting…"
+		"retrying":
+			net_status = "Still connecting. Trying again…"
+		_:
+			return
+	_refresh_net_dialog()
 
 
 func _on_net_opened(code: String) -> void:
@@ -3555,6 +3621,9 @@ func _on_net_closed() -> void:
 	if net_screen == "joining":
 		net_status = "The connection closed before the game started."
 		_refresh_net_dialog()
+	elif net_screen == "invite" and net_host and net_code != "":
+		# a friend's knock that never got through; the game is still open for them to try again
+		_on_net_opened(net_code)
 
 
 func _on_net_failed(reason: String) -> void:
