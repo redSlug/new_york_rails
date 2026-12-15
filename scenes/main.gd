@@ -74,6 +74,7 @@ var game_id := 0  # bumped on restart so a stale bot loop exits
 var celebration_fx: CelebrationFx
 var last_human_claim := -1
 var game_over_place := -1
+var game_over_preview := false  # the settings preview of the game-over screen: shown as a win, not scored
 var game_over_fact := {}  # the New York fact on the game-over screen, kept so a resize shows the same one
 var claim_bar: PanelContainer  # phones: "Build this route?" after tapping one, so a stray tap never spends cards
 var claim_label: Label
@@ -723,6 +724,8 @@ func _show_settings() -> void:
 			celebration_fx.preview_victory(HighScore.win_celebration(), _human_color())
 	))
 
+	box.add_child(_build_setting_card("Game-over screen", "", [], Callable(), _preview_game_over))
+
 	box.add_child(_train_style_card())
 
 	box.add_child(_build_setting_card(
@@ -804,6 +807,21 @@ func _train_style_card() -> PanelContainer:
 	name_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
 	inner.add_child(name_label)
 	return card
+
+
+# Settings: shows the game-over screen as a win for 3 seconds, without scoring anything.
+func _preview_game_over() -> void:
+	var my_game := game_id
+	_close_overlay()
+	game_over_preview = true
+	_show_game_over()
+	await get_tree().create_timer(3.0).timeout
+	game_over_preview = false
+	game_over_fact = {}
+	game_over_place = -1
+	if my_game == game_id:
+		_close_overlay()
+		_show_settings()
 
 
 func _preview_route_celebration() -> void:
@@ -2913,9 +2931,9 @@ func _place_cards_peek() -> void:
 func _show_game_over() -> void:
 	var scores := g.final_scores()
 	scores.sort_custom(func(a, b): return a.total > b.total)
-	var box := _open_overlay()
+	var box := _open_overlay(true)  # phones: the dialog scrolls
 	dialog_rebuild = _show_game_over
-	var human_won: bool = scores[0].player == HUMAN
+	var human_won: bool = scores[0].player == HUMAN or game_over_preview
 	var win_style := HighScore.win_celebration()
 	if human_won and win_style != "off":
 		for p in overlay.find_children("*", "PanelContainer", true, false):
@@ -2928,14 +2946,16 @@ func _show_game_over() -> void:
 	var mine: int = scores.filter(func(sc): return sc.player == HUMAN)[0].total
 	var my_rank := 1
 	for s in scores:
-		if s.player == HUMAN:
+		if s.player == HUMAN or game_over_preview:
 			break
 		my_rank += 1
 	var opponents: Array = []
 	for i in g.players.size():
 		if i != HUMAN:
 			opponents.append(g.players[i].name)
-	if game_over_place < 0 and not game_online:  # the leaderboard is for games against bots
+	if game_over_preview:
+		game_over_place = 0
+	elif game_over_place < 0 and not game_online:  # the leaderboard is for games against bots
 		game_over_place = HighScore.submit(mine, opponents.size(), g.players[HUMAN].name, opponents,
 			(Time.get_ticks_msec() - game_started_msec) / 1000, 0, g.board_id)
 	var place := game_over_place
@@ -2962,7 +2982,7 @@ func _show_game_over() -> void:
 	sign_panel.add_theme_stylebox_override("panel", sign_sb)
 	box.add_child(sign_panel)
 	var sign := VBoxContainer.new()
-	sign.add_theme_constant_override("separation", 10)
+	sign.add_theme_constant_override("separation", 6 if compact else 10)
 	sign_panel.add_child(sign)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
@@ -3000,9 +3020,10 @@ func _show_game_over() -> void:
 	know.text = "DID YOU KNOW?"
 	know.add_theme_font_size_override("font_size", 13 if compact else 15)
 	know.modulate = Color(1, 1, 1, 0.75)
-	sign.add_child(know)
-	sign.add_child(_wrapped(game_over_fact.headline, 26 if compact else 36, wrap_w, Color.WHITE))
-	sign.add_child(_wrapped(game_over_fact.detail, 16 if compact else 20, wrap_w, Color(1, 1, 1, 0.9)))
+	if not compact:
+		sign.add_child(know)
+	sign.add_child(_wrapped(game_over_fact.headline, 22 if compact else 36, wrap_w, Color.WHITE))
+	sign.add_child(_wrapped(game_over_fact.detail, 14 if compact else 20, wrap_w, Color(1, 1, 1, 0.9)))
 	var go_panel := PanelContainer.new()
 	var go_sb := StyleBoxFlat.new()
 	go_sb.bg_color = Color("ffd400")
@@ -3017,9 +3038,9 @@ func _show_game_over() -> void:
 	next_stop.add_theme_font_size_override("font_size", 13 if compact else 14)
 	next_stop.add_theme_color_override("font_color", Color("161616"))
 	go_box.add_child(next_stop)
-	go_box.add_child(_wrapped(game_over_fact.go, 18 if compact else 22, wrap_w - 40.0, Color("161616")))
+	go_box.add_child(_wrapped(game_over_fact.go, 15 if compact else 22, wrap_w - 40.0, Color("161616")))
 	var wiki := Button.new()
-	wiki.text = "Read more on Wikipedia: %s" % game_over_fact.page
+	wiki.text = "Wikipedia: %s" % game_over_fact.page if compact else "Read more on Wikipedia: %s" % game_over_fact.page
 	wiki.flat = true
 	wiki.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	wiki.add_theme_color_override("font_color", Color("ffd400"))
@@ -3076,6 +3097,9 @@ func _show_game_over() -> void:
 	exit_btn.pressed.connect(_quit_app)
 	actions.add_child(exit_btn)
 	box.add_child(actions)
+	if compact:  # buttons right under the title, so they never sit below the fold
+		box.move_child(actions, 1)
+	_allow_dialog_swipe(box)
 
 
 func _show_screen_time() -> void:
