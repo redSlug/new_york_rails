@@ -76,6 +76,11 @@ var last_human_claim := -1
 var game_over_place := -1
 var game_over_preview := false  # the settings preview of the game-over screen: shown as a win, not scored
 var game_over_fact := {}  # the New York fact on the game-over screen, kept so a resize shows the same one
+var game_over_wording := -1  # which of WinCard.WORDINGS the card's back uses; picked once per finished game
+var game_over_style := ""  # which celebration plays; picked once per finished game
+var game_over_flipped := false  # the card has already flipped, so a rebuild shows its back straight away
+var game_over_when := {}  # the date and time printed on the card
+var win_card: WinCard = null
 var claim_bar: PanelContainer  # phones: "Build this route?" after tapping one, so a stray tap never spends cards
 var claim_label: Label
 var building := false  # set while Build is pressed, so the tap goes through
@@ -447,6 +452,8 @@ func _apply_layout() -> void:
 	if dp == last_dp:
 		if dialog_scroll != null:
 			_fit_dialog_scroll()  # mobile browser chrome can move without resizing the canvas
+		if win_card != null:
+			win_card.relayout()
 		return
 	var rotated := absf(dp.x - last_dp.x) > 60.0 or (dp.x > dp.y) != (last_dp.x > last_dp.y)
 	if rotated:
@@ -712,19 +719,19 @@ func _show_settings() -> void:
 		_preview_route_celebration
 	))
 
-	var cur_win := HighScore.win_celebration()
+	var cur_win := "off" if HighScore.win_celebration() == "off" else "random"
 	box.add_child(_build_setting_card(
 		"When you win the game",
 		cur_win,
-		[["off", "Off"], ["confetti", "✦ Confetti"], ["fireworks", "✸ Fireworks"], ["parade", "★ Parade"]],
+		[["off", "Off"], ["random", "✦ Surprise me (10 kinds)"]],
 		func(val: String) -> void:
 			HighScore.set_win_celebration(val)
 			_show_settings(),
 		func() -> void:
-			celebration_fx.preview_victory(HighScore.win_celebration(), _human_color())
+			celebration_fx.preview_victory(CelebrationFx.random_victory_style(), _human_color())
 	))
 
-	box.add_child(_build_setting_card("Game-over screen", "", [], Callable(), _preview_game_over))
+	box.add_child(_end_screens_card())
 
 	box.add_child(_train_style_card())
 
@@ -774,6 +781,26 @@ func _show_settings() -> void:
 			scroll.scroll_vertical = scrolled
 
 
+# Settings: a button for each of the four ways the game-over card can read. Each shows it for 10 seconds.
+func _end_screens_card() -> PanelContainer:
+	var card := _build_setting_card("End screens (10-second preview)", "", [], Callable(), Callable())
+	var inner := card.get_child(0) as VBoxContainer
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	inner.add_child(grid)
+	for i in WinCard.WORDINGS.size():
+		var b := Button.new()
+		b.text = "▶ " + str(WinCard.WORDINGS[i].name)
+		b.custom_minimum_size = Vector2(0, 34 if compact else 40)
+		b.add_theme_font_size_override("font_size", 12 if compact else 14)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(_preview_game_over.bind(i))
+		grid.add_child(b)
+	return card
+
+
 # Settings: how your claimed routes look. Each button shows three cars in that style, in your color.
 func _train_style_card() -> PanelContainer:
 	var card := _build_setting_card("Train style", "", [], Callable(), Callable())
@@ -809,19 +836,29 @@ func _train_style_card() -> PanelContainer:
 	return card
 
 
-# Settings: shows the game-over screen as a win for 3 seconds, without scoring anything.
-func _preview_game_over() -> void:
+# Settings: shows one of the four end screens as a win for 10 seconds, without scoring anything.
+func _preview_game_over(wording := -1) -> void:
 	var my_game := game_id
 	_close_overlay()
+	_reset_game_over_card()
 	game_over_preview = true
+	game_over_wording = wording
 	_show_game_over()
-	await get_tree().create_timer(3.0).timeout
+	await get_tree().create_timer(10.0).timeout
 	game_over_preview = false
 	game_over_fact = {}
 	game_over_place = -1
-	if my_game == game_id:
+	_reset_game_over_card()
+	if my_game == game_id and win_card != null:
 		_close_overlay()
 		_show_settings()
+
+
+func _reset_game_over_card() -> void:
+	game_over_wording = -1
+	game_over_style = ""
+	game_over_flipped = false
+	game_over_when = {}
 
 
 func _preview_route_celebration() -> void:
@@ -1680,6 +1717,7 @@ func _start_game(friend: Dictionary = {}) -> void:
 	last_human_claim = -1
 	game_over_place = -1
 	game_over_fact = {}
+	_reset_game_over_card()
 	if celebration_fx != null:
 		celebration_fx.clear_all()
 	map_view.reset_ticket_view()
@@ -1729,6 +1767,7 @@ func _resume_game() -> bool:
 	game_online = false
 	game_over_place = -1
 	game_over_fact = {}
+	_reset_game_over_card()
 	game_started_msec = Time.get_ticks_msec() - int(extra.get("elapsed", 0)) * 1000
 	map_view.reset_view()
 	map_view.claim_style = HighScore.train_style()  # the Settings pick, also for a game saved before it changed
@@ -2771,6 +2810,7 @@ func _close_overlay() -> void:
 		celebration_fx.stop_victory()
 	if map_view != null:
 		map_view.set_victory_glow(false)
+	win_card = null
 	if overlay != null:
 		overlay.queue_free()
 		overlay = null
@@ -2928,27 +2968,16 @@ func _place_cards_peek() -> void:
 	map_view.offset_bottom = minf(map_view.offset_bottom, -(below + height + 4.0))
 
 
+# The game-over screen: only a fare card on black. It flips over to say how long you played today and to go
+# outside, with a New York fact and its Wikipedia link. The wording (one of four) and the celebration (one of ten)
+# are picked at random. The close button in the corner is the only other thing on screen.
 func _show_game_over() -> void:
 	var scores := g.final_scores()
 	scores.sort_custom(func(a, b): return a.total > b.total)
-	var box := _open_overlay(true)  # phones: the dialog scrolls
+	_close_overlay()
 	dialog_rebuild = _show_game_over
 	var human_won: bool = scores[0].player == HUMAN or game_over_preview
-	var win_style := HighScore.win_celebration()
-	if human_won and win_style != "off":
-		for p in overlay.find_children("*", "PanelContainer", true, false):
-			var win_sb := _panel_style(Color("1b2430"))
-			win_sb.set_border_width_all(3)
-			win_sb.border_color = Color("ffd400", 0.85)
-			p.add_theme_stylebox_override("panel", win_sb)
-		map_view.set_victory_glow(true)
-		celebration_fx.start_victory(win_style, _human_color())
 	var mine: int = scores.filter(func(sc): return sc.player == HUMAN)[0].total
-	var my_rank := 1
-	for s in scores:
-		if s.player == HUMAN or game_over_preview:
-			break
-		my_rank += 1
 	var opponents: Array = []
 	for i in g.players.size():
 		if i != HUMAN:
@@ -2958,148 +2987,86 @@ func _show_game_over() -> void:
 	elif game_over_place < 0 and not game_online:  # the leaderboard is for games against bots
 		game_over_place = HighScore.submit(mine, opponents.size(), g.players[HUMAN].name, opponents,
 			(Time.get_ticks_msec() - game_started_msec) / 1000, 0, g.board_id)
-	var place := game_over_place
-	var top_best := HighScore.best(g.board_id)
-	var score_line := ""
-	if place == 1:
-		score_line = "New high score: %d!" % mine
-	elif place > 1:
-		score_line = "%d pts — #%d on the leaderboard" % [mine, place]
-	else:
-		score_line = "Your score: %d" % mine if top_best.is_empty() else "Your score: %d   ·   best: %d" % [mine, top_best.score]
 	if game_over_fact.is_empty():
 		game_over_fact = NycFacts.pick()
-	var wrap_w := minf(640.0, last_dp.x - 80.0) if compact else 640.0
-	box.add_child(_section("Game over · " + g.board.title))
-	# The fact is the star: a subway-sign card with the score small on top.
-	var sign_panel := PanelContainer.new()
-	var sign_sb := StyleBoxFlat.new()
-	sign_sb.bg_color = Color("161616")
-	sign_sb.set_corner_radius_all(16)
-	sign_sb.set_border_width_all(4)
-	sign_sb.border_color = Color.WHITE
-	sign_sb.set_content_margin_all(14 if compact else 22)
-	sign_panel.add_theme_stylebox_override("panel", sign_sb)
-	box.add_child(sign_panel)
-	var sign := VBoxContainer.new()
-	sign.add_theme_constant_override("separation", 6 if compact else 10)
-	sign_panel.add_child(sign)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 12)
-	sign.add_child(head)
-	var bullet := PanelContainer.new()
-	var bullet_sb := StyleBoxFlat.new()
-	bullet_sb.bg_color = Color("ffd400") if human_won else Color("a4b7cc")
-	bullet_sb.set_corner_radius_all(30)
-	bullet.add_theme_stylebox_override("panel", bullet_sb)
-	bullet.custom_minimum_size = Vector2(48, 48) if compact else Vector2(56, 56)
-	var rank_label := Label.new()
-	rank_label.text = str(my_rank)
-	rank_label.add_theme_font_size_override("font_size", 26 if compact else 32)
-	rank_label.add_theme_color_override("font_color", Color("161616"))
-	rank_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rank_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	bullet.add_child(rank_label)
-	head.add_child(bullet)
-	var head_text := VBoxContainer.new()
-	head.add_child(head_text)
-	var title := Label.new()
-	title.add_theme_font_size_override("font_size", 20 if compact else 24)
-	if human_won:  # "You" takes a different verb than a bot's name does
-		title.text = "★ You win!" if win_style != "off" else "You win!"
-	else:
-		title.text = "%s wins" % g.players[scores[0].player].name
-	head_text.add_child(title)
-	var best_label := Label.new()
-	best_label.text = score_line
-	best_label.add_theme_font_size_override("font_size", 15 if compact else 18)
-	best_label.add_theme_color_override("font_color", Color("ffd400") if place > 0 else Color(1, 1, 1, 0.75))
-	head_text.add_child(best_label)
-	sign.add_child(HSeparator.new())
-	var know := Label.new()
-	know.text = "DID YOU KNOW?"
-	know.add_theme_font_size_override("font_size", 13 if compact else 15)
-	know.modulate = Color(1, 1, 1, 0.75)
-	if not compact:
-		sign.add_child(know)
-	sign.add_child(_wrapped(game_over_fact.headline, 22 if compact else 36, wrap_w, Color.WHITE))
-	sign.add_child(_wrapped(game_over_fact.detail, 14 if compact else 20, wrap_w, Color(1, 1, 1, 0.9)))
-	var go_panel := PanelContainer.new()
-	var go_sb := StyleBoxFlat.new()
-	go_sb.bg_color = Color("ffd400")
-	go_sb.set_corner_radius_all(12)
-	go_sb.set_content_margin_all(12 if compact else 16)
-	go_panel.add_theme_stylebox_override("panel", go_sb)
-	sign.add_child(go_panel)
-	var go_box := VBoxContainer.new()
-	go_panel.add_child(go_box)
-	var next_stop := Label.new()
-	next_stop.text = "NEXT STOP"
-	next_stop.add_theme_font_size_override("font_size", 13 if compact else 14)
-	next_stop.add_theme_color_override("font_color", Color("161616"))
-	go_box.add_child(next_stop)
-	go_box.add_child(_wrapped(game_over_fact.go, 15 if compact else 22, wrap_w - 40.0, Color("161616")))
-	var wiki := Button.new()
-	wiki.text = "Wikipedia: %s" % game_over_fact.page if compact else "Read more on Wikipedia: %s" % game_over_fact.page
-	wiki.flat = true
-	wiki.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	wiki.add_theme_color_override("font_color", Color("ffd400"))
-	wiki.add_theme_color_override("font_hover_color", Color.WHITE)
-	wiki.pressed.connect(func() -> void: OS.shell_open(game_over_fact.url))
-	sign.add_child(wiki)
-	# The full score breakdown stays one tap away.
-	var details := VBoxContainer.new()
-	details.visible = false
-	var rank := 1
-	for s in scores:
-		var l := Label.new()
-		l.text = "%d. %s — %d pts   (routes %d, tickets %+d [%d/%d done], longest +%d [%d])" % [
-			rank, g.players[s.player].name, s.total, s.routes, s.tickets, s.done,
-			g.players[s.player].tickets.size(), s.longest, s.longest_len]
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.custom_minimum_size.x = wrap_w
-		details.add_child(l)
-		rank += 1
-	var details_btn := Button.new()
-	details_btn.text = "Score details"
-	details_btn.flat = true
-	details_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	details_btn.pressed.connect(func() -> void: details.visible = not details.visible)
-	box.add_child(details_btn)
-	box.add_child(details)
-	if update_check != null and update_check.is_ready():
-		box.add_child(_update_button())
-	var has_fanfare := human_won and win_style != "off"
-	var actions := GridContainer.new()
-	actions.columns = 3 if has_fanfare else 2
-	actions.add_theme_constant_override("h_separation", 8)
-	var board_btn := Button.new()
-	board_btn.text = "Leaderboard"
-	board_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	board_btn.pressed.connect(func() -> void: _show_leaderboard(true, _show_game_over))
-	actions.add_child(board_btn)
-	if has_fanfare:
-		var replay := Button.new()
-		replay.text = "✦ Replay fanfare"
-		replay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		replay.pressed.connect(func() -> void: celebration_fx.replay_victory_burst())
-		actions.add_child(replay)
-	if net_on and net_host:
-		actions.columns += 1
-		var rematch := Button.new()
-		rematch.text = "Play again"
-		rematch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		rematch.pressed.connect(func() -> void: _start_game({"name": g.players[1].name}))
-		actions.add_child(rematch)
-	var exit_btn := Button.new()
-	exit_btn.text = "Quit"
-	exit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	exit_btn.pressed.connect(_quit_app)
-	actions.add_child(exit_btn)
-	box.add_child(actions)
-	if compact:  # buttons right under the title, so they never sit below the fold
-		box.move_child(actions, 1)
-	_allow_dialog_swipe(box)
+	if game_over_wording < 0:
+		game_over_wording = randi() % WinCard.WORDINGS.size()
+	if game_over_style == "":
+		game_over_style = CelebrationFx.random_victory_style()
+	if game_over_when.is_empty():
+		game_over_when = Time.get_datetime_dict_from_system()
+
+	overlay = Control.new()
+	add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	var black := ColorRect.new()
+	black.color = Color.BLACK  # nothing of the game shows behind the card
+	overlay.add_child(black)
+	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	win_card = WinCard.new()
+	win_card.wording = game_over_wording
+	win_card.minutes = maxi(_today_seconds(), (Time.get_ticks_msec() - game_started_msec) / 1000) / 60
+	win_card.routes = g.routes_of(HUMAN).size()
+	win_card.fact = game_over_fact
+	win_card.when = game_over_when
+	win_card.flipped = game_over_flipped
+	win_card.avail_provider = _win_card_area
+	win_card.z_index = 60  # above the confetti, which falls over the black between the card and the edges
+	overlay.add_child(win_card)
+	# The hidden badge's fireworks burst in front of the card, so they show even on a phone
+	# where the card fills nearly the whole screen.
+	var egg_fx := CelebrationFx.new()
+	overlay.add_child(egg_fx)
+	egg_fx.z_index = 61
+	win_card.easter_egg.connect(func() -> void: egg_fx.burst_fireworks())
+	if not game_over_flipped:
+		get_tree().create_timer(2.4).timeout.connect(func() -> void: game_over_flipped = true)
+
+	var close := Button.new()
+	close.text = "✕"
+	close.tooltip_text = "Close"
+	close.custom_minimum_size = Vector2(48, 48)
+	close.add_theme_font_size_override("font_size", 22)
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		close.add_theme_color_override(key, Color("d8d8d8"))
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var round_sb := StyleBoxFlat.new()
+		round_sb.bg_color = Color("111111") if st != "hover" else Color("222222")
+		round_sb.set_corner_radius_all(24)
+		round_sb.set_border_width_all(2)
+		round_sb.border_color = Color("3a3a3a")
+		close.add_theme_stylebox_override(st, round_sb)
+	close.z_index = 60
+	overlay.add_child(close)
+	close.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	var inset := _inset()
+	close.offset_right = -12.0 - inset.y
+	close.offset_left = close.offset_right - 48.0
+	close.offset_top = 10.0 + inset.x
+	close.offset_bottom = close.offset_top + 48.0
+	close.pressed.connect(_close_overlay)
+
+	if human_won and HighScore.win_celebration() != "off":
+		celebration_fx.start_victory(game_over_style, _human_color())
+
+
+# Where the game-over card may sit: the whole screen minus the notch, the home bar, and any browser bar
+# covering the bottom of the page.
+func _win_card_area() -> Rect2:
+	var inset := _inset()
+	var bottom_covered := 0.0
+	if OS.has_feature("web") and compact:
+		var visible_bottom := float(JavaScriptBridge.eval("window.visualViewport ? window.visualViewport.height + window.visualViewport.offsetTop : window.innerHeight"))
+		if visible_bottom > 0.0:
+			bottom_covered = maxf(0.0, last_dp.y - visible_bottom)
+	var size := get_viewport_rect().size
+	var margin := 10.0 if compact else 40.0
+	var top := inset.x + margin
+	var left := inset.w + margin
+	var right := size.x - inset.y - margin
+	var bottom := size.y - maxf(inset.z, bottom_covered) - margin
+	return Rect2(left, top, maxf(right - left, 100.0), maxf(bottom - top, 100.0))
 
 
 func _show_screen_time() -> void:
@@ -3684,6 +3651,7 @@ func _begin_joined_game(msg: Dictionary) -> void:
 	last_human_claim = -1
 	game_over_place = -1
 	game_over_fact = {}
+	_reset_game_over_card()
 	if celebration_fx != null:
 		celebration_fx.clear_all()
 	busy = false

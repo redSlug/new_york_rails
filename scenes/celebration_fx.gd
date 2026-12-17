@@ -7,11 +7,20 @@ const PALETTE := [
 	Color("ffffff"), Color("ff9100"), Color("ea80fc"),
 ]
 
+## Ten end-of-game celebrations. One is picked at random for each finished game; four are fireworks.
+const VICTORY_STYLES := [
+	"confetti", "fireworks", "parade", "pride_confetti", "pride_parade",
+	"pride_fireworks", "gold_fireworks", "cannons", "finale", "sparkle",
+]
+const TRANS_PRIDE := [Color("5bcefa"), Color("f5a9b8"), Color("ffffff")]
+const GOLD := [Color("ffd400"), Color("ffe680"), Color("ffffff"), Color("ffb300")]
+
 var _rng := RandomNumberGenerator.new()
+var _palette: Array = PALETTE
 var _particles: Array = []
 var _rings: Array = []
 var _badges: Array = []
-var _victory_mode := ""  # "", "confetti", "fireworks", "parade"
+var _victory_mode := ""  # "", "confetti", "fireworks", "parade", "cannons", "finale", "sparkle"
 var _victory_color := Color("32cd32")
 var _victory_timer := 0.0  # remaining duration when previewing (>0), or -1.0 when continuous on game over
 var _firework_cd := 0.0
@@ -119,11 +128,11 @@ func start_victory(style: String, player_color: Color) -> void:
 	if style == "off":
 		stop_victory()
 		return
-	_victory_mode = style
+	_set_style(style)
 	_victory_color = player_color
 	_victory_timer = -1.0
 	_firework_cd = 0.05
-	_trigger_victory_burst(style)
+	_trigger_victory_burst(_victory_mode)
 	_wake()
 
 
@@ -131,11 +140,43 @@ func start_victory(style: String, player_color: Color) -> void:
 func preview_victory(style: String, player_color: Color) -> void:
 	if style == "off":
 		return
-	_victory_mode = style
+	_set_style(style)
 	_victory_color = player_color
 	_victory_timer = 2.6
 	_firework_cd = 0.05
-	_trigger_victory_burst(style)
+	_trigger_victory_burst(_victory_mode)
+	_wake()
+
+
+## One of the ten end-of-game celebrations, at random.
+static func random_victory_style() -> String:
+	return VICTORY_STYLES[randi() % VICTORY_STYLES.size()]
+
+
+# A style name is a way of moving (the mode) plus a set of colors.
+func _set_style(style: String) -> void:
+	_palette = PALETTE
+	match style:
+		"pride_confetti":
+			_victory_mode = "confetti"
+			_palette = TRANS_PRIDE
+		"pride_parade":
+			_victory_mode = "parade"
+			_palette = TRANS_PRIDE
+		"pride_fireworks":
+			_victory_mode = "fireworks"
+			_palette = TRANS_PRIDE
+		"gold_fireworks":
+			_victory_mode = "fireworks"
+			_palette = GOLD
+		_:
+			_victory_mode = style if style in ["confetti", "fireworks", "parade", "cannons", "finale", "sparkle"] else "confetti"
+
+
+## Three firework shells at once, in the current colors. The win card's hidden spot sets these off.
+func burst_fireworks() -> void:
+	for k in 3:
+		_spawn_firework_shell(k * 0.18)
 	_wake()
 
 
@@ -147,9 +188,9 @@ func replay_victory_burst() -> void:
 
 func _trigger_victory_burst(style: String) -> void:
 	match style:
-		"confetti", "parade":
+		"confetti", "parade", "cannons", "sparkle":
 			_spawn_side_cannons()
-		"fireworks":
+		"fireworks", "finale":
 			_spawn_firework_shell(0.0)
 			_spawn_firework_shell(0.24)
 
@@ -164,7 +205,7 @@ func _spawn_side_cannons() -> void:
 		for _i in 44:
 			var ang := base_ang + _rng.randf_range(-0.33, 0.33)
 			var spd := _rng.randf_range(340.0, 760.0)
-			var col: Color = _victory_color if _rng.randf() < 0.22 else PALETTE[_rng.randi_range(0, PALETTE.size() - 1)]
+			var col: Color = _victory_color if _rng.randf() < 0.22 and _palette == PALETTE else _pick()
 			_particles.append({
 				"kind": "confetti",
 				"delay": 0.0,
@@ -199,7 +240,7 @@ func _spawn_firework_shell(delay_sec: float) -> void:
 	else:
 		bx = w * _rng.randf_range(0.30, 0.70)
 		by = h * _rng.randf_range(0.10, 0.24)
-	var col: Color = PALETTE[_rng.randi_range(0, PALETTE.size() - 1)]
+	var col: Color = _pick()
 	_rings.append({"pos": Vector2(bx, by), "r0": 4.0, "r1": 72.0, "color": col, "delay": delay_sec, "life": 0.0, "max_life": 0.55})
 	var count := 44
 	for i in count:
@@ -216,6 +257,33 @@ func _spawn_firework_shell(delay_sec: float) -> void:
 			"color": Color.WHITE if _rng.randf() < 0.25 else col,
 			"life": 0.0,
 			"max_life": _rng.randf_range(0.85, 1.35),
+		})
+
+
+func _pick() -> Color:
+	return _palette[_rng.randi_range(0, _palette.size() - 1)]
+
+
+func _rain_confetti(rate: float, dt: float, w: float) -> void:
+	_spawn_acc += dt * rate
+	while _spawn_acc >= 1.0:
+		_spawn_acc -= 1.0
+		_particles.append({
+			"kind": "confetti",
+			"delay": 0.0,
+			"pos": Vector2(_rng.randf_range(0.0, w), -14.0),
+			"vel": Vector2(_rng.randf_range(-35.0, 35.0), _rng.randf_range(85.0, 180.0)),
+			"gravity": 30.0,
+			"drag": 0.995,
+			"w": _rng.randf_range(8.0, 14.0),
+			"h": _rng.randf_range(5.0, 9.0),
+			"rot": _rng.randf_range(0.0, TAU),
+			"vrot": _rng.randf_range(-3.0, 3.0),
+			"tilt": _rng.randf_range(0.0, TAU),
+			"vtilt": _rng.randf_range(4.0, 9.0),
+			"color": _pick(),
+			"life": 0.0,
+			"max_life": 5.0,
 		})
 
 
@@ -236,26 +304,7 @@ func _process(delta: float) -> void:
 			_victory_timer = 0.0
 
 	if _victory_mode == "confetti":
-		_spawn_acc += dt * 34.0
-		while _spawn_acc >= 1.0:
-			_spawn_acc -= 1.0
-			_particles.append({
-				"kind": "confetti",
-				"delay": 0.0,
-				"pos": Vector2(_rng.randf_range(0.0, w), -14.0),
-				"vel": Vector2(_rng.randf_range(-35.0, 35.0), _rng.randf_range(85.0, 180.0)),
-				"gravity": 30.0,
-				"drag": 0.995,
-				"w": _rng.randf_range(8.0, 14.0),
-				"h": _rng.randf_range(5.0, 9.0),
-				"rot": _rng.randf_range(0.0, TAU),
-				"vrot": _rng.randf_range(-3.0, 3.0),
-				"tilt": _rng.randf_range(0.0, TAU),
-				"vtilt": _rng.randf_range(4.0, 9.0),
-				"color": PALETTE[_rng.randi_range(0, PALETTE.size() - 1)],
-				"life": 0.0,
-				"max_life": 5.0,
-			})
+		_rain_confetti(34.0, dt, w)
 	elif _victory_mode == "fireworks":
 		_firework_cd -= dt
 		if _firework_cd <= 0.0:
@@ -269,6 +318,8 @@ func _process(delta: float) -> void:
 			var bx := _rng.randf_range(8.0, w * 0.28) if left_side else _rng.randf_range(w * 0.72, w - 8.0)
 			var r_pick := _rng.randf()
 			var col := Color("ffd400") if r_pick < 0.52 else (Color.WHITE if r_pick < 0.82 else _victory_color)
+			if _palette != PALETTE:
+				col = _pick()
 			_particles.append({
 				"kind": "ribbon",
 				"delay": 0.0,
@@ -279,6 +330,34 @@ func _process(delta: float) -> void:
 				"color": col,
 				"life": 0.0,
 				"max_life": 5.2,
+			})
+
+	elif _victory_mode == "cannons":
+		_firework_cd -= dt
+		if _firework_cd <= 0.0:
+			_spawn_side_cannons()
+			_firework_cd = _rng.randf_range(1.5, 2.2)
+	elif _victory_mode == "finale":
+		_rain_confetti(14.0, dt, w)
+		_firework_cd -= dt
+		if _firework_cd <= 0.0:
+			_spawn_firework_shell(0.0)
+			_firework_cd = _rng.randf_range(0.35, 0.7)
+	elif _victory_mode == "sparkle":
+		_spawn_acc += dt * 26.0
+		while _spawn_acc >= 1.0:
+			_spawn_acc -= 1.0
+			_particles.append({
+				"kind": "spark",
+				"delay": 0.0,
+				"pos": Vector2(_rng.randf_range(0.0, w), h + 10.0),
+				"vel": Vector2(_rng.randf_range(-20.0, 20.0), -_rng.randf_range(120.0, 260.0)),
+				"gravity": 20.0,
+				"drag": 0.99,
+				"size": _rng.randf_range(2.2, 4.2),
+				"color": Color("ffd400") if _rng.randf() < 0.6 else Color.WHITE,
+				"life": 0.0,
+				"max_life": _rng.randf_range(2.0, 3.4),
 			})
 
 	for i in range(_rings.size() - 1, -1, -1):

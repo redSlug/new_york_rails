@@ -487,7 +487,7 @@ func _init() -> void:
 	check(HighScore.played_within(30, 160 * d + 1) == 5, "log drops games older than 30 days")
 	check(HighScore.format_time(45) == "45s" and HighScore.format_time(450) == "7m 30s" and HighScore.format_time(3900) == "1h 05m", "time formatting")
 	DirAccess.remove_absolute(HighScore.path)
-	check(HighScore.route_celebration() == "confetti" and HighScore.win_celebration() == "confetti", "celebration settings default to confetti")
+	check(HighScore.route_celebration() == "confetti" and HighScore.win_celebration() == "random", "route celebration defaults to confetti, winning to a random one")
 	check(HighScore.train_style() == 0, "train style defaults to Big cars")
 	HighScore.set_train_style(2)
 	check(HighScore.train_style() == 2, "train style persists")
@@ -503,7 +503,7 @@ func _init() -> void:
 	check(HighScore.route_celebration() == "off" and HighScore.win_celebration() == "off", "celebrations can be turned off")
 	HighScore.set_route_celebration("bogus")
 	HighScore.set_win_celebration("bogus")
-	check(HighScore.route_celebration() == "confetti" and HighScore.win_celebration() == "confetti", "invalid celebration names fall back to confetti")
+	check(HighScore.route_celebration() == "confetti" and HighScore.win_celebration() == "random", "invalid celebration names fall back to the defaults")
 	DirAccess.remove_absolute(HighScore.path)
 
 	var fx := CelebrationFx.new()
@@ -512,8 +512,36 @@ func _init() -> void:
 	fx.clear_all()
 	fx.play_route([[Vector2(10, 10), Vector2(60, 10)]], 4, "off", Color("32cd32"))
 	check(fx._particles.is_empty() and fx._badges.is_empty(), "off route celebration spawns nothing")
+	check(CelebrationFx.VICTORY_STYLES.size() == 10, "ten end-of-game celebrations")
+	var fireworks_kinds := 0
+	for style in CelebrationFx.VICTORY_STYLES:
+		fx.clear_all()
+		fx.start_victory(style, Color("32cd32"))
+		check(fx._victory_mode != "" and (fx._particles.size() > 0 or fx._rings.size() > 0), "celebration %s starts with something on screen" % style)
+		if fx._victory_mode in ["fireworks", "finale"]:
+			fireworks_kinds += 1
+	check(fireworks_kinds == 4, "four of the ten are fireworks")
+	fx.clear_all()
+	fx.start_victory("pride_confetti", Color("32cd32"))
+	check(fx._palette == CelebrationFx.TRANS_PRIDE, "trans pride confetti uses light blue, pink and white")
+	var rings_before := fx._rings.size()
+	fx.burst_fireworks()
+	check(fx._rings.size() == rings_before + 3, "the hidden spot sets off three more fireworks")
 	fx.free()
+	check(CelebrationFx.VICTORY_STYLES.has(CelebrationFx.random_victory_style()), "a random celebration is one of the ten")
 	check(load("res://scenes/main.gd") != null, "main.gd compiles cleanly")
+
+	# The game-over card's printed lines, like the numbers on the back of a MetroCard
+	var when := {"year": 2026, "month": 12, "day": 7, "hour": 16, "minute": 5}
+	check(WinCard.WORDINGS.size() == 4, "four ways the card can read")
+	check(WinCard.printed_lines(0, 47, 9, when) == ["PLAYED     47 MIN", "12/07/26   4:05 PM"], "ride's over prints minutes, date and time")
+	check(WinCard.printed_lines(1, 47, 9, when) == ["EXPIRES       TODAY", "0047 MIN    12072026"], "transfer prints like an expiry date and card number")
+	check(WinCard.printed_lines(2, 47, 9, when) == ["BALANCE      0 MIN", "USED 47     12/07/26"], "card empty prints a zero balance")
+	check(WinCard.printed_lines(3, 47, 9, when) == ["LAST STOP   12/07/26", "47 MIN      9 ROUTES"], "last stop prints minutes and routes")
+	check(WinCard.printed_lines(0, 5, 0, {"year": 2026, "month": 1, "day": 1, "hour": 0, "minute": 0})[1] == "01/01/26   12:00 AM", "midnight prints as 12 AM")
+	var area := Rect2(0, 0, 667, 375)
+	var cr := WinCard.card_rect(area)
+	check(area.encloses(cr) and cr.position.x >= WinCard.SIDE_ROOM - 0.5, "the card fits a small phone with room for the close button")
 
 	# Bots report what they did, for the UI
 	var eg := GameState.new(["A", "B", "C"], 11)
