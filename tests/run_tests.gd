@@ -542,6 +542,12 @@ func _init() -> void:
 	var area := Rect2(0, 0, 667, 375)
 	var cr := WinCard.card_rect(area)
 	check(area.encloses(cr) and cr.position.x >= WinCard.SIDE_ROOM - 0.5, "the card fits a small phone with room for the close button")
+	var wc := WinCard.new()
+	wc._ask_leave("https://en.wikipedia.org/wiki/Grand_Central_Terminal")
+	check(wc.leave_warning_showing(), "the fact link first warns that it leaves the game")
+	wc._close_leave()
+	check(not wc.leave_warning_showing(), "Stay closes the warning without leaving")
+	wc.free()
 
 	# Bots report what they did, for the UI
 	var eg := GameState.new(["A", "B", "C"], 11)

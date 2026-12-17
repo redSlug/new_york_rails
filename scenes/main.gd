@@ -781,9 +781,9 @@ func _show_settings() -> void:
 			scroll.scroll_vertical = scrolled
 
 
-# Settings: a button for each of the four ways the game-over card can read. Each shows it for 10 seconds.
+# Settings: a button for each of the four ways the game-over card can read. Each shows it for 30 seconds.
 func _end_screens_card() -> PanelContainer:
-	var card := _build_setting_card("End screens (10-second preview)", "", [], Callable(), Callable())
+	var card := _build_setting_card("End screens (30-second preview)", "", [], Callable(), Callable())
 	var inner := card.get_child(0) as VBoxContainer
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -836,7 +836,7 @@ func _train_style_card() -> PanelContainer:
 	return card
 
 
-# Settings: shows one of the four end screens as a win for 10 seconds, without scoring anything.
+# Settings: shows one of the four end screens as a win for 30 seconds, without scoring anything.
 func _preview_game_over(wording := -1) -> void:
 	var my_game := game_id
 	_close_overlay()
@@ -844,7 +844,7 @@ func _preview_game_over(wording := -1) -> void:
 	game_over_preview = true
 	game_over_wording = wording
 	_show_game_over()
-	await get_tree().create_timer(10.0).timeout
+	await get_tree().create_timer(30.0).timeout
 	game_over_preview = false
 	game_over_fact = {}
 	game_over_place = -1
@@ -3039,6 +3039,7 @@ func _show_game_over() -> void:
 		close.add_theme_stylebox_override(st, round_sb)
 	close.z_index = 60
 	overlay.add_child(close)
+	win_card.no_flip.append(close)
 	close.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	var inset := _inset()
 	close.offset_right = -12.0 - inset.y

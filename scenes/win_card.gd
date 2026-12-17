@@ -40,6 +40,11 @@ var _card: Control
 var _front: TextureRect
 var _back: Control
 var _flip_tween: Tween
+var _leave: Control  # the "you're leaving NY Rails" warning, while it shows
+var no_flip: Array[Control] = []  # other buttons over the card, like the close button, that a tap must not flip through
+var _own_no_flip: Array[Control] = []  # the fact link and the hidden badge
+var _press_pos := Vector2.ZERO
+var _press_ok := false
 
 
 ## The two dot-printed lines on the back, like the EXPIRES date and card numbers on a real MetroCard.
@@ -96,6 +101,52 @@ func _show_back() -> void:
 	_back.visible = true
 
 
+func _show_side(back: bool) -> void:
+	flipped = back
+	_front.visible = not back
+	_back.visible = back
+
+
+## Turns the card over to its other side.
+func flip() -> void:
+	if _flip_tween != null and _flip_tween.is_valid():
+		_flip_tween.kill()
+	var to_back := not _back.visible
+	_flip_tween = create_tween()
+	_flip_tween.tween_property(_card, "scale:x", 0.0, 0.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	_flip_tween.tween_callback(_show_side.bind(to_back))
+	_flip_tween.tween_property(_card, "scale:x", 1.0, 0.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+func showing_back() -> bool:
+	return _back.visible
+
+
+## A tap anywhere on the screen turns the card over, unless it lands on a button (the close button,
+## the fact link, the hidden badge) or the leaving-the-game warning is up. A swipe that scrolls the
+## fact is not a tap.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton) or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if not is_visible_in_tree():
+		return
+	if event.pressed:
+		_press_pos = event.position
+		_press_ok = _leave == null and tap_flips_at(event.position)
+		return
+	if _press_ok and _leave == null and event.position.distance_to(_press_pos) < 14.0 and tap_flips_at(event.position):
+		flip()
+	_press_ok = false
+
+
+## False where a tap means something else: on the fact link, the hidden badge, or anything in no_flip.
+func tap_flips_at(pos: Vector2) -> bool:
+	for c in no_flip + _own_no_flip:
+		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().has_point(pos):
+			return false
+	return true
+
+
 ## The card's rectangle for a given free area: as big as fits, centered, with room beside it for the close button.
 static func card_rect(area: Rect2) -> Rect2:
 	var max_w := maxf(area.size.x - SIDE_ROOM * 2.0, 120.0)
@@ -134,6 +185,7 @@ func _label(text: String, font_size: float, color: Color, bold := false) -> Labe
 func _build_back(card_size: Vector2) -> void:
 	for c in _back.get_children():
 		c.queue_free()
+	_own_no_flip.clear()
 	var s := card_size.y / DESIGN_H
 	var w: Dictionary = WORDINGS[clampi(wording, 0, WORDINGS.size() - 1)]
 	var art := TextureRect.new()
@@ -219,8 +271,9 @@ func _build_back(card_size: Vector2) -> void:
 			link.add_theme_stylebox_override(st, bare)
 		link.mouse_filter = Control.MOUSE_FILTER_PASS  # a swipe on it still scrolls the fact
 		var url := str(fact.url)
-		link.pressed.connect(func() -> void: OS.shell_open(url))
+		link.pressed.connect(func() -> void: _ask_leave(url))
 		fbox.add_child(link)
+		_own_no_flip.append(link)
 
 	# The Easter egg: the round NYR badge on the back. Nothing shows it can be tapped.
 	var egg := Control.new()
@@ -234,6 +287,75 @@ func _build_back(card_size: Vector2) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:  # a tap arrives as a mouse press too
 			easter_egg.emit())
 	_back.add_child(egg)
+	_own_no_flip.append(egg)
+
+
+## Before the fact link opens Wikipedia, say that it leaves the game, with a way to stay.
+func _ask_leave(url: String) -> void:
+	if _leave != null:
+		return
+	_leave = Control.new()
+	_leave.name = "LeaveWarning"
+	_leave.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_leave)
+	_leave.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.6)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_leave.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_leave.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("f2f0e8")
+	sb.set_corner_radius_all(14)
+	sb.set_content_margin_all(20)
+	panel.add_theme_stylebox_override("panel", sb)
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	box.add_child(_label("You're leaving NY Rails", 20, INK, true))
+	box.add_child(_label("This opens Wikipedia in your browser.", 15, SOFT_INK))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	var stay := _leave_button("Stay", Color("dddad0"), INK)
+	stay.pressed.connect(_close_leave)
+	row.add_child(stay)
+	var go := _leave_button("Open Wikipedia", LINK, Color.WHITE)
+	go.pressed.connect(func() -> void:
+		_close_leave()
+		OS.shell_open(url))
+	row.add_child(go)
+
+
+func _leave_button(text: String, bg: Color, fg: Color) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(130, 44)
+	b.add_theme_font_size_override("font_size", 16)
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(key, fg)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var bsb := StyleBoxFlat.new()
+		bsb.bg_color = bg if st != "hover" else bg.lightened(0.08)
+		bsb.set_corner_radius_all(10)
+		b.add_theme_stylebox_override(st, bsb)
+	return b
+
+
+func _close_leave() -> void:
+	if _leave != null:
+		_leave.queue_free()
+		_leave = null
+
+
+func leave_warning_showing() -> bool:
+	return _leave != null
 
 
 func _spacer(h: float) -> Control:
