@@ -809,13 +809,13 @@ func _train_style_card() -> PanelContainer:
 	return card
 
 
-# Settings: shows the game-over screen as a win for 3 seconds, without scoring anything.
+# Settings: shows the game-over screen as a win for 10 seconds, without scoring anything.
 func _preview_game_over() -> void:
 	var my_game := game_id
 	_close_overlay()
 	game_over_preview = true
 	_show_game_over()
-	await get_tree().create_timer(3.0).timeout
+	await get_tree().create_timer(10.0).timeout
 	game_over_preview = false
 	game_over_fact = {}
 	game_over_place = -1
