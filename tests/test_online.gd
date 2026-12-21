@@ -81,6 +81,8 @@ func run() -> void:
 	HighScore.path = "user://test_online_highscore.cfg"
 	if FileAccess.file_exists(HighScore.path):
 		DirAccess.remove_absolute(HighScore.path)
+	# The frame budget must give the bot's SceneTreeTimers time to fire on fast headless runners.
+	Engine.max_fps = 120
 	Engine.time_scale = 40.0  # the host's bots wait between moves; don't wait for real
 
 	var hosts := {}

@@ -37,6 +37,8 @@ func run() -> void:
 		quit(1))
 	for size in [Vector2i(667, 375), Vector2i(844, 390)]:
 		await phone_at(size)
+	for size in [Vector2i(667, 375), Vector2i(390, 844)]:
+		await match_review_at(size)
 	print("phone tests done, failures: ", failures)
 	quit(1 if failures > 0 else 0)
 
@@ -294,4 +296,49 @@ func phone_at(screen: Vector2i) -> void:
 		print(tag, "%s: farthest name from its dot is %s, %d px" % [board_id, worst_city, roundi(worst)])
 		check(worst <= 40.0, tag + "%s: %s's name is %d px from its dot" % [board_id, worst_city, roundi(worst)])
 	m.queue_free()
+	await frames(2)
+
+
+
+func match_review_at(screen: Vector2i) -> void:
+	root.size = screen
+	await frames(2)
+	var main: Node = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	await frames(3)
+	var game := GameState.new(["You", "Metro Bot"], 1)
+	while game.phase != "over":
+		Bot.take_turn(game)
+	main.g = game
+	main.game_online = true  # do not record the fixture in the test leaderboard
+	main.game_over_flipped = true
+	main._show_game_over()
+	await frames(2)
+	var tag := "%dx%d results: " % [screen.x, screen.y]
+	var card: WinCard = main.win_card
+	var score_link: Button = card._score_link
+	check(score_link.is_visible_in_tree() and score_link.size.y >= 44, tag + "fare card link is visible and touch sized")
+	check(card._card.get_global_rect().grow(1).encloses(score_link.get_global_rect()), tag + "score link fits on the existing fare card")
+	check(not card.tap_flips_at(score_link.get_global_rect().get_center()), tag + "score link never flips the card")
+	score_link.pressed.emit()
+	await frames(2)
+	var review: MatchReview = main.match_review
+	check(review != null and not card.visible, tag + "score link opens the review from the real fare card")
+	if review != null:
+		check(root.get_visible_rect().grow(1).encloses(review.get_global_rect()), tag + "overview fits the visible phone viewport")
+		review._switch(true)
+		await frames(2)
+		check(root.get_visible_rect().grow(1).encloses(review.get_global_rect()), tag + "route map fits the visible phone viewport")
+		var map: MapView = review._map
+		check(map != null and map.reviewing_score and map.g == game, tag + "map uses the finished game")
+		if map != null:
+			var mine := game.longest_trail(0)
+			review._show_tracks(0)
+			check(map.review_routes.keys() == mine.routes, tag + "solo map highlights the scoring trail")
+			review._show_tracks(-2)
+			check(map.review_show_all, tag + "full network mode displays all claims")
+		review.back_requested.emit()
+		await frames(2)
+		check(main.match_review == null and card.showing_back() and card.visible, tag + "back returns to the same ticket face")
+	main.queue_free()
 	await frames(2)

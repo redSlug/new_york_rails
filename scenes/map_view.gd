@@ -55,6 +55,9 @@ var _phone := false
 var label_scale := 1.0  # bigger on small screens so neighborhood names stay readable
 var zoom := 1.0  # 1 = whole map stretched to fill the window
 var claim_style := 0  # index into ClaimArt.STYLES, chosen on the setup screen
+var reviewing_score := false
+var review_show_all := false
+var review_routes := {}
 var player_colors: Array = PLAYER_COLORS.duplicate()  # per player; the human picks theirs
 var pan := Vector2.ZERO
 # Text/badge layout, recomputed only when the view, claims or tickets change.
@@ -136,6 +139,27 @@ func reset_view() -> void:
 
 func _draw_claimed(i: int, owner: int, width: float) -> void:
 	ClaimArt.draw(self, claim_style, player_colors[owner], g.players[owner].name.left(1), _segments(i), width)
+
+
+func zoom_review(factor: float) -> void:
+	_zoom_at(size / 2.0, factor)
+
+
+func _draw_review_tracks() -> void:
+	for i in board.routes.size():
+		draw_polyline(_route_line(i), Color("c5c3b6"), 1.5, true)
+	for i in g.claimed:
+		if not review_show_all and not review_routes.has(i):
+			continue
+		var owner: int = g.claimed[i]
+		var color: Color = player_colors[owner]
+		var line := _route_line(i)
+		draw_polyline(line, PAPER, 7.0, true)
+		if owner == my_seat:
+			draw_polyline(line, color, 4.5, true)
+		else:
+			for piece in _segments(i):
+				draw_polyline(ClaimArt.piece(piece), color, 4.5, true)
 
 
 func flash(route_index: int) -> void:
@@ -489,6 +513,9 @@ func _gui_input(event: InputEvent) -> void:
 					else:
 						_last_tap_ms = now
 						_last_tap_pos = event.position
+						if reviewing_score:
+							_pressing = false
+							return
 						var i := _pick(event.position)
 						if i >= 0:
 							route_clicked.emit(i)
@@ -509,7 +536,7 @@ func _gui_input(event: InputEvent) -> void:
 				pan += event.relative
 				_clamp_pan()
 				queue_redraw()
-		else:
+		elif not reviewing_score:
 			var h := _pick(event.position)
 			if h != hover:
 				hover = h
@@ -532,6 +559,8 @@ func _notification(what: int) -> void:
 
 
 func _draw() -> void:
+	if size.x <= 8.0 or size.y <= 8.0:
+		return
 	_phone = size.x < 1000.0
 	label_scale = lerpf(0.75, 1.3, clampf((zoom - 1.0) / 1.5, 0.0, 1.0)) if _phone else clampf(1200.0 / size.x, 1.0, 1.6)  # small views get bigger names
 	draw_rect(Rect2(Vector2.ZERO, size), PAPER)
@@ -543,33 +572,36 @@ func _draw() -> void:
 	if claim_fx_alpha > 0.0 and claim_fx_route >= 0:
 		for seg in _segments(claim_fx_route):
 			draw_polyline(ClaimArt.piece(seg), Color(1.0, 0.83, 0.0, claim_fx_alpha * 0.75), width + 20.0)
-	for i in board.routes.size():
-		var r: Dictionary = board.routes[i]
-		var owner := -1
-		if g != null and g.claimed.has(i):
-			owner = g.claimed[i]
-		if owner >= 0:
-			if _victory_glow and owner == my_seat:
-				var segs := _segments(i)
-				var pulse := 0.28 + 0.28 * sin(_victory_time * 5.0 + float(i))
-				for seg in segs:
-					draw_polyline(ClaimArt.piece(seg), Color(1.0, 0.83, 0.0, pulse), width * 2.2 + 16.0)
-			_draw_claimed(i, owner, width)
-			if claim_fx_alpha > 0.0 and claim_fx_route == i and claim_fx_style == "pulse" and claim_style < 2:
-				var segs := _segments(i)
-				var mid := _middle(segs)
-				var initial: String = str(g.players[owner].name).left(1) if g != null else "Y"
-				ClaimArt._bullet(self, mid, player_colors[owner], initial, 15.0)
-			continue
-		var outline := Color("ffeb3b") if i == hover or i == selected_route else Color(0, 0, 0, 0.85)
-		for seg in _segments(i):
-			var piece := ClaimArt.piece(seg)
-			if i == selected_route:
-				draw_polyline(piece, Color("ffeb3b", 0.55), width + 16.0)
-			draw_polyline(piece, outline, width + 4.0)
-			draw_polyline(piece, CARD_COLORS[r.color], width)
+	if reviewing_score:
+		_draw_review_tracks()
+	else:
+		for i in board.routes.size():
+			var r: Dictionary = board.routes[i]
+			var owner := -1
+			if g != null and g.claimed.has(i):
+				owner = g.claimed[i]
+			if owner >= 0:
+				if _victory_glow and owner == my_seat:
+					var segs := _segments(i)
+					var pulse := 0.28 + 0.28 * sin(_victory_time * 5.0 + float(i))
+					for seg in segs:
+						draw_polyline(ClaimArt.piece(seg), Color(1.0, 0.83, 0.0, pulse), width * 2.2 + 16.0)
+				_draw_claimed(i, owner, width)
+				if claim_fx_alpha > 0.0 and claim_fx_route == i and claim_fx_style == "pulse" and claim_style < 2:
+					var segs := _segments(i)
+					var mid := _middle(segs)
+					var initial: String = str(g.players[owner].name).left(1) if g != null else "Y"
+					ClaimArt._bullet(self, mid, player_colors[owner], initial, 15.0)
+				continue
+			var outline := Color("ffeb3b") if i == hover or i == selected_route else Color(0, 0, 0, 0.85)
+			for seg in _segments(i):
+				var piece := ClaimArt.piece(seg)
+				if i == selected_route:
+					draw_polyline(piece, Color("ffeb3b", 0.55), width + 16.0)
+				draw_polyline(piece, outline, width + 4.0)
+				draw_polyline(piece, CARD_COLORS[r.color], width)
 
-	var radius := _city_radius()
+	var radius := 4.0 if reviewing_score else _city_radius()
 	_draw_stations(font, width)
 	_update_layout(font, radius, width)
 	for k in _ticket_pts:  # unfinished tickets: ringed cities, curved line, points badge

@@ -3,6 +3,7 @@ extends Control
 ## The end-of-game screen: a fare card on black. It shows its NY Rails front, then flips over to a back
 ## printed like an old MetroCard: how long you played today, a nudge to go outside, and a New York fact.
 
+signal score_details_requested
 signal easter_egg  # the hidden spot on the back of the card was tapped
 
 const FRONT := preload("res://assets/win_card/front.jpg")
@@ -42,7 +43,8 @@ var _back: Control
 var _flip_tween: Tween
 var _leave: Control  # the "you're leaving NY Rails" warning, while it shows
 var no_flip: Array[Control] = []  # other buttons over the card, like the close button, that a tap must not flip through
-var _own_no_flip: Array[Control] = []  # the fact link and the hidden badge
+var _own_no_flip: Array[Control] = []  # the links and the hidden badge
+var _score_link: Button
 var _press_pos := Vector2.ZERO
 var _press_ok := false
 
@@ -275,6 +277,20 @@ func _build_back(card_size: Vector2) -> void:
 		fbox.add_child(link)
 		_own_no_flip.append(link)
 
+	_score_link = Button.new()
+	_score_link.text = "View score details ▸"
+	_score_link.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_score_link.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_score_link.custom_minimum_size.y = 44
+	_score_link.add_theme_font_size_override("font_size", maxi(int(round(12.5 * s)), 13))
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_score_link.add_theme_color_override(key, LINK)
+	for st in ["normal", "hover", "pressed"]:
+		_score_link.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	_score_link.pressed.connect(func() -> void: score_details_requested.emit())
+	col.add_child(_score_link)
+	_own_no_flip.append(_score_link)
+
 	# The Easter egg: the round NYR badge on the back. Nothing shows it can be tapped.
 	var egg := Control.new()
 	egg.name = "Egg"
@@ -288,6 +304,11 @@ func _build_back(card_size: Vector2) -> void:
 			easter_egg.emit())
 	_back.add_child(egg)
 	_own_no_flip.append(egg)
+
+
+func focus_score_link() -> void:
+	if showing_back():
+		_score_link.grab_focus()
 
 
 ## Before the fact link opens Wikipedia, say that it leaves the game, with a way to stay.

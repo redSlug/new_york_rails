@@ -566,6 +566,21 @@ func _init() -> void:
 			check(ev.has("a") and ev.has("b") and ev.points > 0, "claim event names the route and points")
 	check(kinds.has("tickets") and kinds.has("down") or kinds.has("up"), "bots report tickets and card draws")
 
+	# The replay map must show a contiguous, owned trail worth exactly what the score counted.
+	for score in eg.final_scores():
+		var trail: Dictionary = score.trail
+		var used := {}
+		var stop: String = trail.from
+		var length := 0
+		for ri in trail.routes:
+			var track: Dictionary = eg.board.routes[ri]
+			check(not used.has(ri) and eg.claimed[ri] == score.player, "longest trail uses each owned route at most once")
+			check(stop == track.a or stop == track.b, "longest trail is contiguous")
+			stop = track.b if stop == track.a else track.a
+			used[ri] = true
+			length += track.length
+		check(length == score.longest_len and stop == trail.to, "the map trail matches the scoring length and endpoint")
+
 	# Saved game: round-trips exactly, and play carries on identically from the copy
 	SavedGame.path = "user://test_savegame.dat"
 	SavedGame.clear()

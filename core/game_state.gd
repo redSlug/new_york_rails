@@ -477,41 +477,52 @@ func _find_path(player_index: int, starts: Array, destinations: Array) -> Dictio
 	return {"cost": int(dist[destination]), "routes": routes}
 
 
-# Longest trail (no repeated routes) in the player's network, by train count.
+# A longest trail can revisit stops, but never a claimed route. Keep its route IDs
+# so the score review can highlight exactly the track counted by the scoring rules.
 func longest_path(player_index: int) -> int:
-	var rs := routes_of(player_index)
-	var best := 0
-	for city in board.cities:
-		best = maxi(best, _dfs(city, rs, {}))
+	return longest_trail(player_index).length
+
+
+func longest_trail(player_index: int) -> Dictionary:
+	var adjacent := {}
+	var indices := claimed.keys()
+	indices.sort()  # equal-length trails highlight the same track on every peer
+	for idx in indices:
+		if claimed[idx] != player_index:
+			continue
+		var route: Dictionary = board.routes[idx]
+		for city in [route.a, route.b]:
+			if not adjacent.has(city):
+				adjacent[city] = []
+			adjacent[city].append(idx)
+	var best := {"length": 0, "routes": [], "from": "", "to": ""}
+	for city in adjacent:
+		_record_trail(city, city, adjacent, [], {}, 0, best)
 	return best
 
 
-func _dfs(city: String, rs: Array, used: Dictionary) -> int:
-	var best := 0
-	for i in rs.size():
-		if used.has(i):
+func _record_trail(start: String, stop: String, adjacent: Dictionary, path: Array, used: Dictionary, length: int, best: Dictionary) -> void:
+	if length > best.length:
+		best.merge({"length": length, "routes": path.duplicate(), "from": start, "to": stop}, true)
+	for idx in adjacent[stop]:
+		if used.has(idx):
 			continue
-		var r: Dictionary = rs[i]
-		var nxt := ""
-		if r.a == city:
-			nxt = r.b
-		elif r.b == city:
-			nxt = r.a
-		else:
-			continue
-		used[i] = true
-		best = maxi(best, r.length + _dfs(nxt, rs, used))
-		used.erase(i)
-	return best
+		var route: Dictionary = board.routes[idx]
+		var next: String = route.b if route.a == stop else route.a
+		path.append(idx)
+		used[idx] = true
+		_record_trail(start, next, adjacent, path, used, length + route.length, best)
+		used.erase(idx)
+		path.pop_back()
 
 
 func final_scores() -> Array:
 	var longest := []
 	var best := 0
 	for i in players.size():
-		var l := longest_path(i)
-		longest.append(l)
-		best = maxi(best, l)
+		var trail := longest_trail(i)
+		longest.append(trail)
+		best = maxi(best, trail.length)
 	var out := []
 	for i in players.size():
 		var tix := 0
@@ -522,10 +533,11 @@ func final_scores() -> Array:
 				done += 1
 			else:
 				tix -= t.points
-		var bonus := 10 if best > 0 and longest[i] == best else 0
+		var trail: Dictionary = longest[i]
+		var bonus := 10 if best > 0 and trail.length == best else 0
 		out.append({
 			"player": i, "routes": players[i].score, "tickets": tix, "done": done,
-			"longest": bonus, "longest_len": longest[i],
+			"longest": bonus, "longest_len": trail.length, "trail": trail,
 			"total": players[i].score + tix + bonus,
 		})
 	return out

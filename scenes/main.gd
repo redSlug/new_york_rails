@@ -81,6 +81,7 @@ var game_over_style := ""  # which celebration plays; picked once per finished g
 var game_over_flipped := false  # the card has already flipped, so a rebuild shows its back straight away
 var game_over_when := {}  # the date and time printed on the card
 var win_card: WinCard = null
+var match_review: MatchReview = null
 var claim_bar: PanelContainer  # phones: "Build this route?" after tapping one, so a stray tap never spends cards
 var claim_label: Label
 var building := false  # set while Build is pressed, so the tap goes through
@@ -454,6 +455,8 @@ func _apply_layout() -> void:
 			_fit_dialog_scroll()  # mobile browser chrome can move without resizing the canvas
 		if win_card != null:
 			win_card.relayout()
+		if match_review != null:
+			match_review.relayout()
 		return
 	var rotated := absf(dp.x - last_dp.x) > 60.0 or (dp.x > dp.y) != (last_dp.x > last_dp.y)
 	if rotated:
@@ -482,7 +485,9 @@ func _apply_layout() -> void:
 	if g != null:
 		_refresh()
 	var setup_columns_changed := dialog_scroll != null and was_narrow != _narrow_setup()
-	if (rotated or was != compact or setup_columns_changed) and overlay != null and dialog_rebuild.is_valid():
+	if match_review != null:
+		match_review.relayout()
+	elif (rotated or was != compact or setup_columns_changed) and overlay != null and dialog_rebuild.is_valid():
 		dialog_rebuild.call()
 	elif dialog_scroll != null:
 		_fit_dialog_scroll()
@@ -2811,6 +2816,7 @@ func _close_overlay() -> void:
 	if map_view != null:
 		map_view.set_victory_glow(false)
 	win_card = null
+	match_review = null
 	if overlay != null:
 		overlay.queue_free()
 		overlay = null
@@ -3014,6 +3020,7 @@ func _show_game_over() -> void:
 	win_card.avail_provider = _win_card_area
 	win_card.z_index = 60  # above the confetti, which falls over the black between the card and the edges
 	overlay.add_child(win_card)
+	win_card.score_details_requested.connect(_show_match_review.bind(scores))
 	# The hidden badge's fireworks burst in front of the card, so they show even on a phone
 	# where the card fills nearly the whole screen.
 	var egg_fx := CelebrationFx.new()
@@ -3050,6 +3057,28 @@ func _show_game_over() -> void:
 
 	if human_won and HighScore.win_celebration() != "off":
 		celebration_fx.start_victory(game_over_style, _human_color())
+
+
+func _show_match_review(scores: Array) -> void:
+	if match_review != null:
+		return
+	game_over_flipped = true
+	win_card.hide()
+	celebration_fx.stop_victory()
+	match_review = MatchReview.new()
+	match_review.game = g
+	match_review.human = HUMAN
+	match_review.scores = scores
+	match_review.area_provider = _win_card_area
+	match_review.z_index = 60
+	overlay.add_child(match_review)
+	match_review.back_requested.connect(func() -> void:
+		match_review.hide()
+		match_review.queue_free()
+		match_review = null
+		win_card.show()
+		win_card.relayout()
+		win_card.focus_score_link())
 
 
 # Where the game-over card may sit: the whole screen minus the notch, the home bar, and any browser bar
