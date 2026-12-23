@@ -188,6 +188,22 @@ const SUBWAY_TICKETS := [
 	["49 St", "Halsey St"],
 	["161 St-Yankee Stadium", "49 St"],
 	["57 St-7 Av", "86 St"],
+	["59 St-Columbus Circle", "Atlantic Av-Barclays Ctr"],
+	["86 St", "Borough Hall"],
+	["Atlantic Av-Barclays Ctr", "Parkside Av"],
+	["96 St (N Q R)", "Court Sq"],
+	["Coney Island-Stillwell Av", "Court Sq"],
+	["168 St-Washington Hts", "World Trade Center"],
+	["Botanic Garden", "Coney Island-Stillwell Av"],
+	["Grand St", "Kings Hwy"],
+	["Coney Island-Stillwell Av", "W 4 St-Wash Sq"],
+	["57 St-7 Av", "Grand Central-42 St"],
+	["34 St-Hudson Yards", "72 St"],
+	["Cortelyou Rd", "Flatbush Av-Brooklyn College"],
+	["Botanic Garden", "Grand St"],
+	["14 St-Union Sq", "86 St"],
+	["Church Av", "Lorimer St"],
+	["Church Av", "DeKalb Av"],
 ]
 
 const SUBWAY_SHORT_NAMES := {
