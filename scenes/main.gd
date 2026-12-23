@@ -583,7 +583,7 @@ func _tint_button(b: Button, col: Color) -> void:
 func _show_menu() -> void:
 	if overlay != null:
 		return
-	var box := _open_overlay()
+	var box := _open_overlay(false, true)
 	box.custom_minimum_size.x = minf(340.0, last_dp.x - 70.0) if compact else 340.0  # just wide enough for the two columns
 	dialog_rebuild = _show_menu
 	var title := Label.new()
@@ -2692,7 +2692,7 @@ func _rebuild_tray(live_now := true) -> void:
 
 # ---- Overlays ----
 
-func _open_overlay(use_phone_scroll := false) -> VBoxContainer:
+func _open_overlay(use_phone_scroll := false, fit_width := false) -> VBoxContainer:
 	_close_overlay()
 	overlay = Control.new()
 	add_child(overlay)
@@ -2732,7 +2732,16 @@ func _open_overlay(use_phone_scroll := false) -> VBoxContainer:
 		center.offset_right = -inset.y
 		center.offset_top = inset.x
 		center.offset_bottom = -inset.z
-		if compact:
+		if compact and fit_width:  # a short dialog like the menu: only as wide as its buttons, centered both ways
+			var fit_scroll := ScrollContainer.new()
+			fit_scroll.custom_minimum_size = Vector2(minf(360.0, last_dp.x - inset.y - inset.w - 16.0), last_dp.y - inset.x - inset.z - 16.0)
+			center.add_child(fit_scroll)
+			var fit_center := CenterContainer.new()
+			fit_center.custom_minimum_size = fit_scroll.custom_minimum_size
+			fit_scroll.add_child(fit_center)
+			fit_center.add_child(panel)
+			panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		elif compact:
 			var scroll := ScrollContainer.new()
 			scroll.custom_minimum_size = Vector2(minf(last_dp.x - inset.y - inset.w - 16.0, 760.0), last_dp.y - inset.x - inset.z - 16.0)
 			center.add_child(scroll)
