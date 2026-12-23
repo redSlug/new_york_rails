@@ -82,6 +82,7 @@ var game_over_flipped := false  # the card has already flipped, so a rebuild sho
 var game_over_when := {}  # the date and time printed on the card
 var win_card: WinCard = null
 var match_review: MatchReview = null
+var end_map: Control = null  # the finished board on its own, opened from the back of the fare card
 var claim_bar: PanelContainer  # phones: "Build this route?" after tapping one, so a stray tap never spends cards
 var claim_label: Label
 var building := false  # set while Build is pressed, so the tap goes through
@@ -487,6 +488,8 @@ func _apply_layout() -> void:
 	var setup_columns_changed := dialog_scroll != null and was_narrow != _narrow_setup()
 	if match_review != null:
 		match_review.relayout()
+	elif end_map != null:
+		pass  # it stretches with the window; rebuilding the card would close it
 	elif (rotated or was != compact or setup_columns_changed) and overlay != null and dialog_rebuild.is_valid():
 		dialog_rebuild.call()
 	elif dialog_scroll != null:
@@ -2817,6 +2820,7 @@ func _close_overlay() -> void:
 		map_view.set_victory_glow(false)
 	win_card = null
 	match_review = null
+	end_map = null
 	if overlay != null:
 		overlay.queue_free()
 		overlay = null
@@ -3054,6 +3058,7 @@ func _show_game_over() -> void:
 	close.offset_top = 10.0 + inset.x
 	close.offset_bottom = close.offset_top + 48.0
 	close.pressed.connect(_close_overlay)
+	win_card.route_map_requested.connect(_show_end_map.bind(close))
 
 	if human_won and HighScore.win_celebration() != "off":
 		celebration_fx.start_victory(game_over_style, _human_color())
@@ -3079,6 +3084,49 @@ func _show_match_review(scores: Array) -> void:
 		win_card.show()
 		win_card.relayout()
 		win_card.focus_score_link())
+
+
+# The finished board and nothing else, like "Map only" in a game. ✕ goes back to the card.
+func _show_end_map(card_close: Button) -> void:
+	if end_map != null or match_review != null:
+		return
+	game_over_flipped = true
+	win_card.hide()
+	card_close.hide()  # the map has its own ✕ in the same corner
+	celebration_fx.stop_victory()
+	end_map = Control.new()
+	end_map.z_index = 60
+	overlay.add_child(end_map)
+	end_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var map := MapView.new()
+	map.name = "Map"
+	map.g = g
+	map.my_seat = HUMAN
+	map.player_colors = map_view.player_colors
+	map.claim_style = map_view.claim_style
+	map.tickets = map_view.tickets
+	map.hidden_tickets = map_view.hidden_tickets.duplicate()
+	end_map.add_child(map)
+	map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var inset := _inset()
+	map.offset_left = inset.w
+	map.offset_top = inset.x
+	map.offset_right = -inset.y
+	map.offset_bottom = -inset.z
+	map.controls.visible = map_view.controls.visible
+	map.set_show_tickets(map_view.show_tickets)
+	var close := card_close.duplicate(0) as Button  # looks the same, without the card's signals
+	close.name = "Close"
+	close.visible = true
+	end_map.add_child(close)
+	close.pressed.connect(func() -> void:
+		end_map.hide()
+		end_map.queue_free()
+		end_map = null
+		card_close.show()
+		win_card.show()
+		win_card.relayout()
+		win_card.focus_map_link())
 
 
 # Where the game-over card may sit: the whole screen minus the notch, the home bar, and any browser bar

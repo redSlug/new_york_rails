@@ -7,20 +7,13 @@ const PAPER := Color("f2f0e8")
 const INK := Color("1a1a1a")
 const NAVY := Color("12306b")
 const RULE := Color("c9c3b5")
-const TRACK_COLORS := [Color("23714e"), Color("ae3f27"), Color("235d9b"), Color("7b408a"), Color("936111")]
 
 var game: GameState
 var scores: Array
 var human: int
 var area_provider: Callable
-var _map_tab := false
 var _wide := false
 var _built := false
-var _map: MapView
-var _compare_caption: Label
-var _filter := -1  # -1 shows every player's longest trail, -2 shows every claim
-var _filters := {}
-var _colors: Array = []
 
 
 func _ready() -> void:
@@ -30,9 +23,6 @@ func _ready() -> void:
 	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
 		paper.set_content_margin(side, 12)
 	add_theme_stylebox_override("panel", paper)
-	for seat in game.players.size():
-		var index := 0 if seat == human else 1 + seat - int(seat > human)
-		_colors.append(TRACK_COLORS[index])
 	relayout()
 
 
@@ -60,21 +50,11 @@ func _render() -> void:
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
-	_filters.clear()
-	_map = null
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 6)
 	add_child(root)
 	var header := HBoxContainer.new()
 	header.add_child(_button("‹ Ticket back", func() -> void: back_requested.emit()))
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(gap)
-	var overview := _button("Overview", _switch.bind(false), not _map_tab)
-	header.add_child(overview)
-	var map_tab := _button("Route map", _switch.bind(true), _map_tab)
-	header.add_child(map_tab)
-	root.add_child(header)
 	root.add_child(_rule())
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -86,20 +66,7 @@ func _render() -> void:
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(content)
-	if _map_tab:
-		_build_map(content)
-	else:
-		_build_overview(content)
-
-
-func _switch(map_tab: bool) -> void:
-	if _map_tab == map_tab:
-		return
-	_map_tab = map_tab
-	_render()
-	# The clicked button belonged to the previous header.
-	var header := get_child(0).get_child(0)
-	header.get_child(3 if map_tab else 2).grab_focus()
+	_build_overview(content)
 
 
 func _label(value: String, px: int = 14, color: Color = INK, wrap := true) -> Label:
@@ -112,7 +79,7 @@ func _label(value: String, px: int = 14, color: Color = INK, wrap := true) -> La
 	return label
 
 
-func _button(value: String, action: Callable, selected := false) -> Button:
+func _button(value: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = value
 	button.custom_minimum_size.y = 44
@@ -129,9 +96,6 @@ func _button(value: String, action: Callable, selected := false) -> Button:
 			background.draw_center = false
 			background.border_color = NAVY
 			background.set_border_width_all(2)
-		elif selected:
-			background.border_color = NAVY
-			background.border_width_bottom = 2
 		button.add_theme_stylebox_override(mode, background)
 	button.pressed.connect(action)
 	return button
@@ -208,9 +172,6 @@ func _build_overview(parent: BoxContainer) -> void:
 		var count := game.routes_of(human).size()
 		summary.add_child(_label("You built %d %s" % [count, "route" if count == 1 else "routes"], 17))
 	summary.add_child(_label(achievements))
-	var map_link := _button("Explore your route map ▸", _switch.bind(true))
-	map_link.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	summary.add_child(map_link)
 	breakdown.add_child(_label("How you scored", 18))
 	var table := GridContainer.new()
 	table.columns = 3
@@ -249,99 +210,3 @@ func _build_overview(parent: BoxContainer) -> void:
 			tickets.add_child(_label("%s → %s · %s (%s)" % [
 				ticket.a, ticket.b, "Complete" if complete else "Missed", _points(ticket.points if complete else -ticket.points)
 			], 13))
-
-
-func _build_map(parent: BoxContainer) -> void:
-	var board_col := _column(parent, 1.95)
-	board_col.add_child(_label("%s · Finished board" % game.board.title, 14, NAVY))
-	_map = MapView.new()
-	_map.g = game
-	_map.my_seat = human
-	_map.player_colors = _colors
-	_map.reviewing_score = true
-	_map.custom_minimum_size.y = 182.0 if _wide else 225.0
-	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	board_col.add_child(_map)
-	_map.controls.hide()
-	var controls := HBoxContainer.new()
-	board_col.add_child(controls)
-	_add_filter(controls, "Longest routes", -1)
-	_add_filter(controls, "All tracks", -2)
-	var plus := _button("+", _map.zoom_review.bind(1.25))
-	plus.tooltip_text = "Zoom in"
-	plus.custom_minimum_size.x = 36
-	controls.add_child(plus)
-	var minus := _button("−", _map.zoom_review.bind(0.8))
-	minus.tooltip_text = "Zoom out"
-	minus.custom_minimum_size.x = 36
-	controls.add_child(minus)
-	var comparison := _column(parent)
-	comparison.add_child(_label("Longest routes", 18))
-	comparison.add_child(_label("Length in trains. Select a player to highlight their route.", 13))
-	var longest_first := scores.duplicate()
-	longest_first.sort_custom(func(a, b): return a.longest_len > b.longest_len)
-	var mine := _mine()
-	longest_first.erase(mine)
-	longest_first.push_front(mine)
-	for score in longest_first:
-		var seat: int = score.player
-		var row := HBoxContainer.new()
-		var swatch := ColorRect.new()
-		swatch.color = _colors[seat]
-		swatch.custom_minimum_size = Vector2(12, 4)
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(swatch)
-		comparison.add_child(row)
-		_add_filter(row, "%s · %d trains" % [_name(seat).left(17), score.longest_len], seat)
-		if score.longest_len > 0:
-			var trail: Dictionary = score.trail
-			var ends := "Loop from %s" % trail.from if trail.from == trail.to else "%s → %s" % [trail.from, trail.to]
-			comparison.add_child(_label(ends, 12))
-	_compare_caption = _label("", 13)
-	comparison.add_child(_compare_caption)
-	_show_tracks(_filter)
-
-
-func _add_filter(parent: BoxContainer, value: String, filter: int) -> void:
-	var button := _button(value, _show_tracks.bind(filter))
-	button.toggle_mode = true
-	_filters[filter] = button
-	parent.add_child(button)
-
-
-func _show_tracks(filter: int) -> void:
-	_filter = filter
-	_map.review_show_all = filter == -2
-	_map.review_routes.clear()
-	for score in scores:
-		if filter == -1 or filter == score.player:
-			for route in score.trail.routes:
-				_map.review_routes[route] = true
-	for key in _filters:
-		_filters[key].set_pressed_no_signal(key == filter)
-	if filter >= 0:
-		_compare_caption.text = "Showing %s longest route." % ("your" if filter == human else "%s’s" % _name(filter))
-		if _map.review_routes.is_empty():
-			_compare_caption.text = "No claimed routes for %s." % ("you" if filter == human else _name(filter))
-	elif filter == -2:
-		_compare_caption.text = "Gray tracks were unclaimed."
-	else:
-		var leaders := scores.filter(func(score): return score.longest > 0)
-		if leaders.is_empty():
-			_compare_caption.text = "No claimed routes in this match."
-		elif leaders.size() == 1:
-			var leader: Dictionary = leaders[0]
-			var mine := _mine()
-			if leader.player == human:
-				var runner_up := 0
-				for score in scores:
-					if score.player != human:
-						runner_up = maxi(runner_up, score.longest_len)
-				_compare_caption.text = "You used %d more trains and earned the +10 point bonus." % (mine.longest_len - runner_up)
-			else:
-				_compare_caption.text = "%s used %d more trains than you and earned the +10 point bonus." % [
-					_name(leader.player), leader.longest_len - mine.longest_len]
-		else:
-			_compare_caption.text = "%d players tied for longest route and each earned +10 points." % leaders.size()
-	_map.queue_redraw()

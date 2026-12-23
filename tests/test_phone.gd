@@ -318,25 +318,34 @@ func match_review_at(screen: Vector2i) -> void:
 	var card: WinCard = main.win_card
 	var score_link: Button = card._score_link
 	check(score_link.is_visible_in_tree() and score_link.size.y >= 44, tag + "fare card link is visible and touch sized")
-	check(card._card.get_global_rect().grow(1).encloses(score_link.get_global_rect()), tag + "score link fits on the existing fare card")
+	if screen.x > screen.y:  # held upright, the "turn your phone sideways" screen covers the card
+		check(card._card.get_global_rect().grow(1).encloses(score_link.get_global_rect()), tag + "score link fits on the existing fare card")
 	check(not card.tap_flips_at(score_link.get_global_rect().get_center()), tag + "score link never flips the card")
-	score_link.pressed.emit()
+	var map_link: Button = card._map_link
+	check(map_link.is_visible_in_tree() and map_link.size.y >= 44, tag + "route map link is visible and touch sized")
+	if screen.x > screen.y:  # held upright, the "turn your phone sideways" screen covers the card
+		check(card._card.get_global_rect().grow(1).encloses(map_link.get_global_rect()), tag + "route map link fits on the fare card")
+	check(map_link.get_global_rect().end.y <= score_link.get_global_rect().position.y + 1.0, tag + "route map link sits above score details")
+	check(not card.tap_flips_at(map_link.get_global_rect().get_center()), tag + "route map link never flips the card")
+	map_link.pressed.emit()
+	await frames(2)
+	check(main.end_map != null and not card.visible, tag + "route map link opens the finished board")
+	if main.end_map != null:
+		var map: MapView = main.end_map.get_node("Map")
+		var close: Button = main.end_map.get_node("Close")
+		check(map.g == game and not map.reviewing_score, tag + "it is the finished game, drawn as in play")
+		check(root.get_visible_rect().grow(1).encloses(map.get_global_rect()), tag + "map fits the screen")
+		check(close.is_visible_in_tree() and root.get_visible_rect().encloses(close.get_global_rect()), tag + "✕ is on screen")
+		close.pressed.emit()
+		await frames(2)
+		check(main.end_map == null and main.overlay != null and card.visible and card.showing_back(), tag + "✕ goes back to the back of the card")
+	card._score_link.pressed.emit()  # closing the map redraws the back of the card
 	await frames(2)
 	var review: MatchReview = main.match_review
 	check(review != null and not card.visible, tag + "score link opens the review from the real fare card")
 	if review != null:
 		check(root.get_visible_rect().grow(1).encloses(review.get_global_rect()), tag + "overview fits the visible phone viewport")
-		review._switch(true)
-		await frames(2)
-		check(root.get_visible_rect().grow(1).encloses(review.get_global_rect()), tag + "route map fits the visible phone viewport")
-		var map: MapView = review._map
-		check(map != null and map.reviewing_score and map.g == game, tag + "map uses the finished game")
-		if map != null:
-			var mine := game.longest_trail(0)
-			review._show_tracks(0)
-			check(map.review_routes.keys() == mine.routes, tag + "solo map highlights the scoring trail")
-			review._show_tracks(-2)
-			check(map.review_show_all, tag + "full network mode displays all claims")
+		check(review.find_children("*", "MapView", true, false).is_empty(), tag + "score details has no route map")
 		review.back_requested.emit()
 		await frames(2)
 		check(main.match_review == null and card.showing_back() and card.visible, tag + "back returns to the same ticket face")
