@@ -89,7 +89,7 @@ const COLORS := ["red", "blue", "green", "yellow", "black", "white"]
 # The subway map's cards are the trunk-line colors: 1 2 3, 4 5 6, 7, A C E, B D F M and N Q R W.
 # The G, J Z, L, shuttles, Staten Island Railway and the ferry are gray, so any one color builds them.
 const SUBWAY_COLORS := ["red", "green", "purple", "blue", "orange", "yellow"]
-const ROUTE_POINTS := {1: 1, 2: 2, 3: 4, 4: 7, 5: 10, 6: 15}
+const ROUTE_POINTS := {1: 1, 2: 2, 3: 4, 4: 7, 5: 10, 6: 15, 7: 20}  # 7 is only on the subway board
 
 const NYC_SHORT_NAMES := {
 	"Prospect Lefferts Gardens": "PLG", "Upper West Side": "UWS", "Financial District": "FIDI", "Long Island City": "LIC",
