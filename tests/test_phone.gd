@@ -349,5 +349,10 @@ func match_review_at(screen: Vector2i) -> void:
 		review.back_requested.emit()
 		await frames(2)
 		check(main.match_review == null and card.showing_back() and card.visible, tag + "back returns to the same ticket face")
+		card._score_link.pressed.emit()
+		await frames(2)
+		(card.no_flip[0] as Button).pressed.emit()  # the screen's ✕
+		await frames(2)
+		check(main.match_review == null and main.overlay != null and card.showing_back() and card.visible, tag + "✕ on score details goes back to the card")
 	main.queue_free()
 	await frames(2)

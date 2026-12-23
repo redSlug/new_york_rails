@@ -3057,7 +3057,11 @@ func _show_game_over() -> void:
 	close.offset_left = close.offset_right - 48.0
 	close.offset_top = 10.0 + inset.x
 	close.offset_bottom = close.offset_top + 48.0
-	close.pressed.connect(_close_overlay)
+	close.pressed.connect(func() -> void:
+		if match_review != null:
+			match_review.back_requested.emit()  # on score details, ✕ goes back to the card
+		else:
+			_close_overlay())
 	win_card.route_map_requested.connect(_show_end_map.bind(close))
 
 	if human_won and HighScore.win_celebration() != "off":
