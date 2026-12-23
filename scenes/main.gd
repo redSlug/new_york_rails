@@ -584,6 +584,7 @@ func _show_menu() -> void:
 	if overlay != null:
 		return
 	var box := _open_overlay()
+	box.custom_minimum_size.x = minf(340.0, last_dp.x - 70.0) if compact else 340.0  # just wide enough for the two columns
 	dialog_rebuild = _show_menu
 	var title := Label.new()
 	title.text = "Menu"
@@ -618,11 +619,10 @@ func _show_menu() -> void:
 		grid.add_child(b)
 	if keep_playing != null:
 		keep_playing.grab_focus()  # Enter or Space goes back to the game
-	if OS.has_feature("web"):
-		box.add_child(_section("Works best installed: use your browser's Add to Home screen."))
 	var quit_row := Button.new()  # under the menu grid, on the web too (there it ends on the "you can close this" screen)
 	quit_row.text = "Quit"
 	quit_row.custom_minimum_size = Vector2(150, 44)
+	quit_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER  # centered under the grid
 	quit_row.pressed.connect(func() -> void:
 		_close_overlay()
 		_confirm_quit())
@@ -727,31 +727,18 @@ func _show_settings() -> void:
 		_preview_route_celebration
 	))
 
-	var cur_win := "off" if HighScore.win_celebration() == "off" else "random"
 	box.add_child(_build_setting_card(
 		"When you win the game",
-		cur_win,
-		[["off", "Off"], ["random", "✦ Surprise me (10 kinds)"]],
+		HighScore.win_celebration(),
+		[["off", "Off"], ["pride_confetti", "🏳 Trans colors"], ["random", "✦ Surprise me (10 kinds)"]],
 		func(val: String) -> void:
 			HighScore.set_win_celebration(val)
 			_show_settings(),
 		func() -> void:
-			celebration_fx.preview_victory(CelebrationFx.random_victory_style(), _human_color())
+			celebration_fx.preview_victory(_win_style_now(), _human_color())
 	))
-
-	box.add_child(_end_screens_card())
 
 	box.add_child(_train_style_card())
-
-	box.add_child(_build_setting_card(
-		"New-game screen look",
-		HighScore.look(),
-		[["dark", "☾ Dark"], ["light", "☀ Light"]],
-		func(val: String) -> void:
-			HighScore.set_look(val)
-			_show_settings(),
-		Callable()
-	))
 
 	var nav := GridContainer.new()
 	nav.columns = 2
@@ -790,25 +777,6 @@ func _show_settings() -> void:
 
 
 # Settings: a button for each of the four ways the game-over card can read. Each shows it for 30 seconds.
-func _end_screens_card() -> PanelContainer:
-	var card := _build_setting_card("End screens (30-second preview)", "", [], Callable(), Callable())
-	var inner := card.get_child(0) as VBoxContainer
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	inner.add_child(grid)
-	for i in WinCard.WORDINGS.size():
-		var b := Button.new()
-		b.text = "▶ " + str(WinCard.WORDINGS[i].name)
-		b.custom_minimum_size = Vector2(0, 34 if compact else 40)
-		b.add_theme_font_size_override("font_size", 12 if compact else 14)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.pressed.connect(_preview_game_over.bind(i))
-		grid.add_child(b)
-	return card
-
-
 # Settings: how your claimed routes look. Each button shows three cars in that style, in your color.
 func _train_style_card() -> PanelContainer:
 	var card := _build_setting_card("Train style", "", [], Callable(), Callable())
@@ -3002,7 +2970,7 @@ func _show_game_over() -> void:
 	if game_over_wording < 0:
 		game_over_wording = randi() % WinCard.WORDINGS.size()
 	if game_over_style == "":
-		game_over_style = CelebrationFx.random_victory_style()
+		game_over_style = _win_style_now()
 	if game_over_when.is_empty():
 		game_over_when = Time.get_datetime_dict_from_system()
 
@@ -3030,7 +2998,7 @@ func _show_game_over() -> void:
 	var egg_fx := CelebrationFx.new()
 	overlay.add_child(egg_fx)
 	egg_fx.z_index = 61
-	win_card.easter_egg.connect(func() -> void: egg_fx.burst_fireworks())
+	win_card.easter_egg.connect(func() -> void: egg_fx.burst_rainbow())
 	if not game_over_flipped:
 		get_tree().create_timer(2.4).timeout.connect(func() -> void: game_over_flipped = true)
 
@@ -3061,11 +3029,17 @@ func _show_game_over() -> void:
 		if match_review != null:
 			match_review.back_requested.emit()  # on score details, ✕ goes back to the card
 		else:
-			_close_overlay())
+			_show_setup())  # the game is over: ✕ leads to a new game, not back to the finished board
 	win_card.route_map_requested.connect(_show_end_map.bind(close))
 
 	if human_won and HighScore.win_celebration() != "off":
 		celebration_fx.start_victory(game_over_style, _human_color())
+
+
+# The celebration picked in Settings; "Surprise me" picks one of the kinds at random.
+func _win_style_now() -> String:
+	var choice := HighScore.win_celebration()
+	return CelebrationFx.random_victory_style() if choice == "random" else choice
 
 
 func _show_match_review(scores: Array) -> void:

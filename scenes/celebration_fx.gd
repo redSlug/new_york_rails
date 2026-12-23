@@ -14,6 +14,7 @@ const VICTORY_STYLES := [
 ]
 const TRANS_PRIDE := [Color("5bcefa"), Color("f5a9b8"), Color("ffffff")]
 const GOLD := [Color("ffd400"), Color("ffe680"), Color("ffffff"), Color("ffb300")]
+const RAINBOW := [Color("e40303"), Color("ff8c00"), Color("ffed00"), Color("008026"), Color("24408e"), Color("732982")]
 
 var _rng := RandomNumberGenerator.new()
 var _palette: Array = PALETTE
@@ -171,6 +172,16 @@ func _set_style(style: String) -> void:
 			_palette = GOLD
 		_:
 			_victory_mode = style if style in ["confetti", "fireworks", "parade", "cannons", "finale", "sparkle"] else "confetti"
+
+
+## Rainbow confetti from both sides plus a firework. The win card's hidden spot sets these off.
+func burst_rainbow() -> void:
+	var saved := _palette
+	_palette = RAINBOW
+	_spawn_side_cannons()
+	_spawn_firework_shell(0.0)
+	_palette = saved
+	_wake()
 
 
 ## Three firework shells at once, in the current colors. The win card's hidden spot sets these off.

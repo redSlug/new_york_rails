@@ -6,7 +6,7 @@ const MAX_ENTRIES := 10  # per group: the finishes against the same number of bo
 const DAY := 86400
 const LOG_DAYS := 30
 const ROUTE_EFFECTS := ["off", "confetti", "sparks", "pulse"]
-const WIN_EFFECTS := ["off", "random", "confetti", "fireworks", "parade"]  # anything but "off" now plays a random one of ten
+const WIN_EFFECTS := ["off", "random", "pride_confetti", "confetti", "fireworks", "parade"]  # "random" picks one of ten each game
 
 static var path := "user://highscore.cfg"  # tests point this somewhere disposable
 
@@ -57,13 +57,13 @@ static func set_route_celebration(style: String) -> void:
 ## Whether a won game is celebrated: "off", or "random" (one of ten celebrations each time).
 ## "confetti", "fireworks" and "parade" are older saved choices and also mean on.
 static func win_celebration() -> String:
-	var val: String = str(_load().get_value("settings", "win_celebration", "random"))
-	return val if WIN_EFFECTS.has(val) else "random"
+	var val: String = str(_load().get_value("settings", "win_celebration", "pride_confetti"))
+	return val if WIN_EFFECTS.has(val) else "pride_confetti"
 
 
 static func set_win_celebration(style: String) -> void:
 	var cfg := _load()
-	cfg.set_value("settings", "win_celebration", style if WIN_EFFECTS.has(style) else "random")
+	cfg.set_value("settings", "win_celebration", style if WIN_EFFECTS.has(style) else "pride_confetti")
 	cfg.save(path)
 
 
