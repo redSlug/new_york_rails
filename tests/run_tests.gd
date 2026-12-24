@@ -537,6 +537,8 @@ func _init() -> void:
 	check(WinCard.printed_lines(3, 47, 9, when) == ["LAST STOP   12/07/26", "47 MIN      9 ROUTES"], "last stop prints minutes and routes")
 	check(WinCard.printed_lines(0, 5, 0, {"year": 2026, "month": 1, "day": 1, "hour": 0, "minute": 0})[1] == "01/01/26   12:00 AM", "midnight prints as 12 AM")
 	var area := Rect2(0, 0, 667, 375)
+	check(MatchReview.printed_lines(67, 0, false, 5, when) == ["SCORE      67 POINTS", "1ST OF 5    12/07/26"], "score details prints points, place and date")
+	check(MatchReview.printed_lines(102, 1, true, 5, when) == ["SCORE     102 POINTS", "TIED 2ND    12/07/26"], "score details prints a tie")
 	var cr := WinCard.card_rect(area)
 	check(area.encloses(cr) and cr.position.x >= WinCard.SIDE_ROOM - 0.5, "the card fits a small phone with room for the close button")
 	var wc := WinCard.new()

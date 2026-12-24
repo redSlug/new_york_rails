@@ -3061,6 +3061,7 @@ func _show_match_review(scores: Array) -> void:
 	match_review.game = g
 	match_review.human = HUMAN
 	match_review.scores = scores
+	match_review.when = game_over_when
 	match_review.area_provider = _win_card_area
 	match_review.z_index = 60
 	overlay.add_child(match_review)
