@@ -325,7 +325,9 @@ func match_review_at(screen: Vector2i) -> void:
 	check(map_link.is_visible_in_tree() and map_link.size.y >= 44, tag + "route map link is visible and touch sized")
 	if screen.x > screen.y:  # held upright, the "turn your phone sideways" screen covers the card
 		check(card._card.get_global_rect().grow(1).encloses(map_link.get_global_rect()), tag + "route map link fits on the fare card")
-	check(map_link.get_global_rect().end.y <= score_link.get_global_rect().position.y + 1.0, tag + "route map link sits above score details")
+	var map_rect := map_link.get_global_rect()
+	var score_rect := score_link.get_global_rect()
+	check(absf(map_rect.position.y - score_rect.position.y) <= 1.0 and map_rect.end.x <= score_rect.position.x, tag + "route map link sits left of score details, in one row")
 	check(not card.tap_flips_at(map_link.get_global_rect().get_center()), tag + "route map link never flips the card")
 	map_link.pressed.emit()
 	await frames(2)
