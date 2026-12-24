@@ -294,6 +294,13 @@ func _build_back(card_size: Vector2) -> void:
 	_own_no_flip.append(_score_link)
 
 	# The Easter egg: the round NYR badge on the back. Nothing shows it can be tapped.
+	var egg := badge_spot(card_size, func() -> void: easter_egg.emit())
+	_back.add_child(egg)
+	_own_no_flip.append(egg)
+
+
+## The hidden spot over the NYR badge on a card back of this size. Score details uses it too.
+static func badge_spot(card_size: Vector2, on_tap: Callable) -> Control:
 	var egg := Control.new()
 	egg.name = "Egg"
 	var r := card_size.y * 0.1
@@ -303,9 +310,8 @@ func _build_back(card_size: Vector2) -> void:
 	egg.mouse_filter = Control.MOUSE_FILTER_STOP
 	egg.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:  # a tap arrives as a mouse press too
-			easter_egg.emit())
-	_back.add_child(egg)
-	_own_no_flip.append(egg)
+			on_tap.call())
+	return egg
 
 
 # The blue text buttons at the bottom of the back.

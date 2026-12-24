@@ -174,10 +174,11 @@ func _set_style(style: String) -> void:
 			_victory_mode = style if style in ["confetti", "fireworks", "parade", "cannons", "finale", "sparkle"] else "confetti"
 
 
-## Rainbow confetti from both sides plus a firework. The win card's hidden spot sets these off.
-func burst_rainbow() -> void:
+## Confetti from both sides plus a firework, in these colors. The hidden spot on the card backs sets
+## these off: RAINBOW on the ticket, TRANS_PRIDE on score details.
+func burst_colors(colors: Array) -> void:
 	var saved := _palette
-	_palette = RAINBOW
+	_palette = colors
 	_spawn_side_cannons()
 	_spawn_firework_shell(0.0)
 	_palette = saved

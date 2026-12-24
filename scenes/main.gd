@@ -81,6 +81,7 @@ var game_over_style := ""  # which celebration plays; picked once per finished g
 var game_over_flipped := false  # the card has already flipped, so a rebuild shows its back straight away
 var game_over_when := {}  # the date and time printed on the card
 var win_card: WinCard = null
+var egg_fx: CelebrationFx = null  # the bursts from the hidden badge on the card backs
 var match_review: MatchReview = null
 var end_map: Control = null  # the finished board on its own, opened from the back of the fare card
 var claim_bar: PanelContainer  # phones: "Build this route?" after tapping one, so a stray tap never spends cards
@@ -3004,10 +3005,10 @@ func _show_game_over() -> void:
 	win_card.score_details_requested.connect(_show_match_review.bind(scores))
 	# The hidden badge's fireworks burst in front of the card, so they show even on a phone
 	# where the card fills nearly the whole screen.
-	var egg_fx := CelebrationFx.new()
+	egg_fx = CelebrationFx.new()
 	overlay.add_child(egg_fx)
 	egg_fx.z_index = 61
-	win_card.easter_egg.connect(func() -> void: egg_fx.burst_rainbow())
+	win_card.easter_egg.connect(func() -> void: egg_fx.burst_colors(CelebrationFx.RAINBOW))
 	if not game_over_flipped:
 		get_tree().create_timer(2.4).timeout.connect(func() -> void: game_over_flipped = true)
 
@@ -3065,6 +3066,7 @@ func _show_match_review(scores: Array) -> void:
 	match_review.area_provider = _win_card_area
 	match_review.z_index = 60
 	overlay.add_child(match_review)
+	match_review.easter_egg.connect(func() -> void: egg_fx.burst_colors(CelebrationFx.TRANS_PRIDE))
 	match_review.back_requested.connect(func() -> void:
 		match_review.hide()
 		match_review.queue_free()
