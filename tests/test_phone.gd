@@ -348,6 +348,17 @@ func match_review_at(screen: Vector2i) -> void:
 	if review != null:
 		check(root.get_visible_rect().grow(1).encloses(review.get_global_rect()), tag + "overview fits the visible phone viewport")
 		check(review.find_children("*", "MapView", true, false).is_empty(), tag + "score details has no route map")
+		if screen.x > screen.y:  # held upright, the "turn your phone sideways" screen covers the card
+			var tap := InputEventMouseButton.new()
+			tap.button_index = MOUSE_BUTTON_LEFT
+			tap.pressed = true
+			tap.position = (review.get_node("Egg") as Control).get_global_rect().get_center()
+			root.push_input(tap, true)
+			tap = tap.duplicate()
+			tap.pressed = false
+			root.push_input(tap, true)
+			var flying: Array = main.egg_fx._particles.filter(func(p): return p.kind == "confetti")
+			check(not flying.is_empty() and flying.all(func(p): return CelebrationFx.TRANS_PRIDE.has(p.color)), tag + "the hidden badge on score details throws trans confetti")
 		review.back_requested.emit()
 		await frames(2)
 		check(main.match_review == null and card.showing_back() and card.visible, tag + "back returns to the same ticket face")
