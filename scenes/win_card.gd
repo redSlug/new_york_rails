@@ -279,13 +279,18 @@ func _build_back(card_size: Vector2) -> void:
 		fbox.add_child(link)
 		_own_no_flip.append(link)
 
+	# Side by side, so the fact above keeps the height a second row would take.
+	var links := HBoxContainer.new()
+	links.add_theme_constant_override("separation", int(32 * s))
+	links.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(links)
 	_map_link = _back_link("View route map ▸", s)
 	_map_link.pressed.connect(func() -> void: route_map_requested.emit())
-	col.add_child(_map_link)
+	links.add_child(_map_link)
 	_own_no_flip.append(_map_link)
 	_score_link = _back_link("View score details ▸", s)
 	_score_link.pressed.connect(func() -> void: score_details_requested.emit())
-	col.add_child(_score_link)
+	links.add_child(_score_link)
 	_own_no_flip.append(_score_link)
 
 	# The Easter egg: the round NYR badge on the back. Nothing shows it can be tapped.
