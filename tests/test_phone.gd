@@ -39,6 +39,7 @@ func run() -> void:
 		await phone_at(size)
 	for size in [Vector2i(667, 375), Vector2i(390, 844)]:
 		await match_review_at(size)
+	await screen_time()
 	print("phone tests done, failures: ", failures)
 	quit(1 if failures > 0 else 0)
 
@@ -369,3 +370,46 @@ func match_review_at(screen: Vector2i) -> void:
 		check(main.match_review == null and main.overlay != null and card.showing_back() and card.visible, tag + "✕ on score details goes back to the card")
 	main.queue_free()
 	await frames(2)
+
+
+# Screen time counts only play that was on screen, and never twice.
+func screen_time() -> void:
+	SavedGame.path = "user://test_phone_save.dat"
+	SavedGame.clear()
+	HighScore.path = "user://test_phone_highscore.cfg"
+	if FileAccess.file_exists(HighScore.path):
+		DirAccess.remove_absolute(HighScore.path)
+	var m: Node = load("res://scenes/main.tscn").instantiate()
+	root.add_child(m)
+	await frames(2)
+	m.set_process(false)  # this test ticks the clock itself
+	m._start_game()
+	m.play_msec = 0
+	m.unbanked_msec = 0
+	m.clock_last_msec = 0
+	var now := 0
+	for i in 60:
+		now += 1000
+		m._tick_clock(now)
+	check(m._today_seconds() == 60 and m._game_seconds() == 60, "a minute of play counts as a minute")
+	check(HighScore.played_today() == 60, "it is saved while playing, not only at the end")
+	now += 8 * 3600 * 1000
+	m._tick_clock(now)
+	check(m._today_seconds() == 60 and m._game_seconds() == 60, "a night with the phone locked counts nothing")
+	m._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	now += 1000
+	m._tick_clock(now)
+	m._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	check(m._today_seconds() == 60, "another app in front counts nothing")
+	m._pause_game()
+	now += 1000
+	m._tick_clock(now)
+	check(m._today_seconds() == 60, "the new-game and break screens count nothing")
+	check(m._resume_game() and m._game_seconds() == 60 and m._today_seconds() == 60, "a resumed game keeps its time without counting it again")
+	now += 1000
+	m._tick_clock(now)
+	check(m._today_seconds() == 61, "and the clock carries on")
+	m.queue_free()
+	await frames(2)
+	SavedGame.clear()
+	DirAccess.remove_absolute(HighScore.path)
