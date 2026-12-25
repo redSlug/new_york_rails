@@ -14,6 +14,13 @@ const VICTORY_STYLES := [
 ]
 const TRANS_PRIDE := [Color("5bcefa"), Color("f5a9b8"), Color("ffffff")]
 const GOLD := [Color("ffd400"), Color("ffe680"), Color("ffffff"), Color("ffb300")]
+## What the hidden black circle on the card backs cycles through, one per tap. Each runs until the next.
+const SHOWS := ["fireworks", "balloons", "hearts", "subway", "stars", "pizza", "bubbles", "trains"]
+## Per show: how many appear each second.
+const SHOW_RATES := {"balloons": 9.0, "hearts": 14.0, "subway": 11.0, "stars": 12.0, "pizza": 8.0, "bubbles": 18.0, "trains": 0.9}
+## Subway line bullets: letter or number, then its color.
+const BULLETS := [["A", Color("0039a6")], ["B", Color("ff6319")], ["G", Color("6cbe45")], ["L", Color("a7a9ac")],
+	["N", Color("fccc0a")], ["1", Color("ee352e")], ["4", Color("00933c")], ["7", Color("b933ad")]]
 const RAINBOW := [Color("e40303"), Color("ff8c00"), Color("ffed00"), Color("008026"), Color("24408e"), Color("732982")]
 
 var _rng := RandomNumberGenerator.new()
@@ -21,6 +28,8 @@ var _palette: Array = PALETTE
 var _particles: Array = []
 var _rings: Array = []
 var _badges: Array = []
+var _show := ""  # one of SHOWS while the black circle's show runs; fireworks use _victory_mode instead
+var _show_acc := 0.0
 var _victory_mode := ""  # "", "confetti", "fireworks", "parade", "cannons", "finale", "sparkle"
 var _victory_color := Color("32cd32")
 var _victory_timer := 0.0  # remaining duration when previewing (>0), or -1.0 when continuous on game over
@@ -37,6 +46,7 @@ func _ready() -> void:
 
 
 func clear_all() -> void:
+	_show = ""
 	_victory_mode = ""
 	_victory_timer = 0.0
 	_particles.clear()
@@ -52,6 +62,110 @@ func stop_victory() -> void:
 	if _particles.is_empty() and _rings.is_empty() and _badges.is_empty():
 		set_process(false)
 	queue_redraw()
+
+
+## Clears whatever is on screen and starts show number `i` of SHOWS (wrapping round).
+func start_show(i: int) -> void:
+	clear_all()
+	var show_name: String = SHOWS[posmod(i, SHOWS.size())]
+	if show_name == "fireworks":
+		start_victory("fireworks", _victory_color)
+		return
+	_show = show_name
+	_show_acc = 1.0 / float(SHOW_RATES[_show])  # the first one appears at once
+	for k in (1 if _show == "trains" else 8):
+		_spawn_show_item()
+	_wake()
+
+
+func _spawn_show_item() -> void:
+	var w := maxf(size.x, 640.0)
+	var h := maxf(size.y, 360.0)
+	var rising := _show in ["balloons", "hearts", "bubbles"]
+	var speed := _rng.randf_range(90.0, 210.0)
+	var p := {
+		"kind": "shape", "shape": _show, "delay": 0.0, "life": 0.0, "max_life": (h + 100.0) / speed,
+		"pos": Vector2(_rng.randf_range(0.0, w), h + 40.0 if rising else -40.0),
+		"vel": Vector2(_rng.randf_range(-30.0, 30.0), -speed if rising else speed),
+		"size": _rng.randf_range(11.0, 22.0), "phase": _rng.randf_range(0.0, TAU),
+		"rot": _rng.randf_range(-0.4, 0.4), "vrot": _rng.randf_range(-2.0, 2.0),
+		"color": RAINBOW[_rng.randi_range(0, RAINBOW.size() - 1)],
+	}
+	match _show:
+		"hearts":
+			p.color = [Color("ff1744"), Color("ff4081"), Color("f5a9b8")][_rng.randi_range(0, 2)]
+		"stars":
+			p.color = GOLD[_rng.randi_range(0, GOLD.size() - 1)]
+		"bubbles":
+			p.color = Color("9be7ff")
+		"subway":
+			p.bullet = _rng.randi_range(0, BULLETS.size() - 1)
+		"trains":
+			var right := _rng.randf() < 0.5
+			var across := _rng.randf_range(260.0, 420.0)
+			p.pos = Vector2(-10.0 if right else w + 10.0, _rng.randf_range(30.0, h - 40.0))
+			p.vel = Vector2(across if right else -across, 0.0)
+			p.max_life = (w + 340.0) / across
+			p.bullet = _rng.randi_range(0, BULLETS.size() - 1)
+	_particles.append(p)
+
+
+func _draw_shape(p: Dictionary, col: Color) -> void:
+	var r: float = p.size
+	match p.shape:
+		"balloons":
+			draw_set_transform(p.pos, 0.0, Vector2(1.0, 1.25))
+			draw_circle(Vector2.ZERO, r, col)
+			draw_circle(Vector2(-r * 0.35, -r * 0.35), r * 0.2, Color(1, 1, 1, 0.55 * col.a))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			var knot: Vector2 = p.pos + Vector2(0.0, r * 1.25)
+			draw_polyline(PackedVector2Array([knot, knot + Vector2(4, 12), knot + Vector2(-3, 24), knot + Vector2(1, 36)]), Color(1, 1, 1, 0.6 * col.a), 1.5, true)
+		"hearts":
+			draw_set_transform(p.pos, p.rot, Vector2.ONE)
+			draw_circle(Vector2(-r * 0.42, -r * 0.2), r * 0.5, col)
+			draw_circle(Vector2(r * 0.42, -r * 0.2), r * 0.5, col)
+			draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.88, 0), Vector2(0, -r * 0.2), Vector2(r * 0.88, 0), Vector2(0, r * 0.95)]), col)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		"stars":
+			var pts := PackedVector2Array()
+			for k in 10:
+				var a: float = p.rot + p.life * p.vrot + k * PI / 5.0
+				pts.append(p.pos + Vector2.from_angle(a) * (r if k % 2 == 0 else r * 0.45))
+			draw_colored_polygon(pts, col)
+		"bubbles":
+			draw_circle(p.pos, r, Color(col, 0.14 * col.a))
+			draw_arc(p.pos, r, 0.0, TAU, 24, col, 2.0, true)
+			draw_circle(p.pos + Vector2(-r * 0.4, -r * 0.4), r * 0.18, Color(1, 1, 1, col.a))
+		"pizza":
+			draw_set_transform(p.pos, p.rot + p.life * p.vrot, Vector2.ONE)
+			draw_colored_polygon(PackedVector2Array([Vector2(-r, -r), Vector2(r, -r), Vector2(0, r * 1.4)]), Color("ffcf4d", col.a))
+			draw_line(Vector2(-r, -r), Vector2(r, -r), Color("b5651d", col.a), r * 0.4, true)
+			for dot in [Vector2(-0.35, -0.45), Vector2(0.4, -0.35), Vector2(0.0, 0.3)]:
+				draw_circle(dot * r, r * 0.22, Color("c62828", col.a))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		"subway":
+			_draw_bullet(p.pos, r, p.bullet, col.a)
+		"trains":
+			var way := signf(p.vel.x)
+			for car in 4:  # the first car leads, the rest trail behind it
+				var at: Vector2 = p.pos - Vector2(way * car * 82.0, 0.0)
+				draw_rect(Rect2(at + Vector2(-39, -20), Vector2(78, 36)), Color("c9ced6", col.a))
+				draw_rect(Rect2(at + Vector2(-39, 6), Vector2(78, 6)), Color(BULLETS[p.bullet][1], col.a))
+				for win in 3:
+					draw_rect(Rect2(at + Vector2(-32 + win * 23, -13), Vector2(17, 13)), Color("ffe680", col.a))
+				draw_circle(at + Vector2(-24, 18), 6.0, Color("555b63", col.a))
+				draw_circle(at + Vector2(24, 18), 6.0, Color("555b63", col.a))
+			_draw_bullet(p.pos + Vector2(way * 26.0, -32.0), 11.0, p.bullet, col.a)
+
+
+func _draw_bullet(at: Vector2, r: float, which: int, alpha: float) -> void:
+	var line: Array = BULLETS[which]
+	draw_circle(at, r, Color(line[1], alpha))
+	var font := ThemeDB.fallback_font
+	var fs := int(r * 1.3)
+	var width := font.get_string_size(line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var ink := Color.BLACK if line[0] == "N" else Color.WHITE
+	draw_string(font, at + Vector2(-width * 0.5, fs * 0.36), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(ink, alpha))
 
 
 ## Plays a route-claim celebration along `segments` (Array of [Vector2, Vector2] in screen space).
@@ -309,6 +423,12 @@ func _process(delta: float) -> void:
 	var w := maxf(size.x, 640.0)
 	var h := maxf(size.y, 360.0)
 
+	if _show != "":
+		_show_acc += dt * float(SHOW_RATES[_show])
+		while _show_acc >= 1.0:
+			_show_acc -= 1.0
+			_spawn_show_item()
+
 	if _victory_timer > 0.0:
 		_victory_timer -= dt
 		if _victory_timer <= 0.0:
@@ -405,6 +525,10 @@ func _process(delta: float) -> void:
 				p.vel.x *= d_pow
 				p.vel.y = p.vel.y * d_pow + p.gravity * dt
 				p.pos += p.vel * dt
+			"shape":
+				p.pos += p.vel * dt
+				if p.shape != "trains":
+					p.pos.x += sin(p.life * 2.5 + p.phase) * 24.0 * dt
 			"ribbon":
 				p.pos.x += p.vel.x * dt + sin(p.life * 3.5 + p.phase) * 52.0 * dt
 				p.pos.y += p.vel.y * dt
@@ -415,7 +539,7 @@ func _process(delta: float) -> void:
 		if b.life >= b.max_life:
 			_badges.remove_at(i)
 
-	if _victory_mode == "" and _particles.is_empty() and _rings.is_empty() and _badges.is_empty():
+	if _show == "" and _victory_mode == "" and _particles.is_empty() and _rings.is_empty() and _badges.is_empty():
 		set_process(false)
 	queue_redraw()
 
@@ -439,6 +563,11 @@ func _draw() -> void:
 		var col: Color = p.color
 		col.a *= alpha
 		match p.kind:
+			"shape":
+				if used_xform:
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+					used_xform = false
+				_draw_shape(p, col)
 			"confetti":
 				var sy := cos(p.tilt)
 				if absf(sy) < 0.12:

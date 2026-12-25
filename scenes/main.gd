@@ -88,6 +88,12 @@ var game_over_style := ""  # which celebration plays; picked once per finished g
 var game_over_flipped := false  # the card has already flipped, so a rebuild shows its back straight away
 var game_over_when := {}  # the date and time printed on the card
 var win_card: WinCard = null
+var light_ui := false  # the light look: everything but the map and the game-over card
+var backdrop_fill: ColorRect  # the plain color behind the bars
+var egg_show := -1  # which of CelebrationFx.SHOWS the black hole on the card backs last started
+var shown_game: GameState  # the game on the game-over card: this one, or a made-up one for the Settings preview
+var settings_from_setup := false  # Settings was opened from the new-game screen, so Back returns there
+var dialog_max_width := 760.0  # phones: the widest a scrolling dialog may be
 var egg_fx: CelebrationFx = null  # the bursts from the hidden badge on the card backs
 var match_review: MatchReview = null
 var end_map: Control = null  # the finished board on its own, opened from the back of the fare card
@@ -228,11 +234,13 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
+	backdrop_fill = bg
 	bg.color = Color("1b2430")
 	add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	map_view = MapView.new()
+	_stay_dark(map_view)  # the map looks the same in both looks
 	add_child(map_view)
 	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_view.route_clicked.connect(_on_route_clicked)
@@ -453,6 +461,9 @@ func _build_ui() -> void:
 
 	celebration_fx = CelebrationFx.new()
 	add_child(celebration_fx)
+	_stay_dark(toast)
+	_stay_dark(hide_all_button)
+	_apply_look()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -610,6 +621,8 @@ func _tint_button(b: Button, col: Color) -> void:
 		if state == "hover":
 			sb = _box(col.lightened(0.15))
 		b.add_theme_stylebox_override(state, sb)
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
+		b.add_theme_color_override(key, Color(1, 1, 1, 0.5) if key == "font_disabled_color" else Color.WHITE)
 
 
 func _show_menu() -> void:
@@ -629,7 +642,9 @@ func _show_menu() -> void:
 	box.add_child(grid)
 	var mid_game := g != null and g.phase != "over"
 	var keep_playing: Button = null
-	for spec in [["New game", _show_setup], ["Keep playing", _close_overlay], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about], ["⚙ Settings", _show_settings]]:
+	for spec in [["New game", _show_setup], ["Keep playing", _close_overlay], ["Leaderboard", func() -> void: _show_leaderboard(true)], ["Screen time", _show_screen_time], ["About", _show_about], ["⚙ Settings", func() -> void:
+		settings_from_setup = false
+		_show_settings()]]:
 		var b := Button.new()
 		b.text = spec[0]
 		b.custom_minimum_size = Vector2(150, 44)
@@ -638,13 +653,13 @@ func _show_menu() -> void:
 			keep_playing = b
 			for st in ["normal", "hover", "pressed"]:
 				var sb := StyleBoxFlat.new()
-				sb.bg_color = Color("2a3646").lightened(0.08) if st == "hover" else Color("232e3d")
+				sb.bg_color = LOOKS.light.card if light_ui else (Color("2a3646").lightened(0.08) if st == "hover" else Color("232e3d"))
 				sb.set_corner_radius_all(6)
 				sb.set_border_width_all(1)
-				sb.border_color = Color("ffd400", 0.85)
+				sb.border_color = Color(_accent(), 0.85)
 				b.add_theme_stylebox_override(st, sb)
 			for col_key in ["font_color", "font_hover_color", "font_pressed_color"]:
-				b.add_theme_color_override(col_key, Color("ffd400"))
+				b.add_theme_color_override(col_key, _accent())
 		b.pressed.connect(func() -> void:
 			_close_overlay()
 			spec[1].call())
@@ -676,14 +691,18 @@ func _style_seg_button(b: Button, selected: bool) -> void:
 		if selected:
 			sb.bg_color = Color("3c3720").lightened(0.08) if st == "hover" else Color("34301c")
 			sb.set_border_width_all(2)
-			sb.border_color = Color("ffd400")
+			sb.border_color = _accent()
+			if light_ui:
+				sb.bg_color = Color("fff3c4")
 		else:
 			sb.bg_color = Color("2f3e52") if st == "hover" else Color("253141")
+			if light_ui:
+				sb.bg_color = LOOKS.light.button_hover if st == "hover" else LOOKS.light.button
 			sb.set_border_width_all(1)
-			sb.border_color = Color(1, 1, 1, 0.14)
+			sb.border_color = _ink(0.14)
 		sb.set_corner_radius_all(5)
 		b.add_theme_stylebox_override(st, sb)
-	var fg := Color("ffd400") if selected else Color(1, 1, 1, 0.82)
+	var fg := _accent() if selected else _ink(0.82)
 	for col_key in ["font_color", "font_hover_color", "font_pressed_color"]:
 		b.add_theme_color_override(col_key, fg)
 
@@ -691,10 +710,10 @@ func _style_seg_button(b: Button, selected: bool) -> void:
 func _build_setting_card(heading: String, current: String, options: Array, on_select: Callable, on_preview: Callable) -> PanelContainer:
 	var card := PanelContainer.new()
 	var card_sb := StyleBoxFlat.new()
-	card_sb.bg_color = Color(1, 1, 1, 0.04)
+	card_sb.bg_color = _ink(0.04)
 	card_sb.set_corner_radius_all(7)
 	card_sb.set_border_width_all(1)
-	card_sb.border_color = Color(1, 1, 1, 0.11)
+	card_sb.border_color = _ink(0.11)
 	card_sb.set_content_margin_all(8 if compact else 12)
 	card.add_theme_stylebox_override("panel", card_sb)
 	var inner := VBoxContainer.new()
@@ -770,16 +789,30 @@ func _show_settings() -> void:
 			celebration_fx.preview_victory(_win_style_now(), _human_color())
 	))
 
+	box.add_child(_build_setting_card(
+		"Light or dark",
+		HighScore.look(),
+		[["light", "☀ Light"], ["dark", "☾ Dark"]],
+		func(val: String) -> void:
+			HighScore.set_look(val)
+			_apply_look()
+			_show_settings(),
+		Callable()
+	))
 	box.add_child(_train_style_card())
+	box.add_child(_game_over_card())
 
 	var nav := GridContainer.new()
 	nav.columns = 2
 	nav.add_theme_constant_override("h_separation", 8)
 	var go_back := func() -> void:
 		_close_overlay()
-		_show_menu()
+		if settings_from_setup:
+			_build_setup()
+		else:
+			_show_menu()
 	var back := Button.new()
-	back.text = "← Back to Menu"
+	back.text = "← Back" if settings_from_setup else "← Back to Menu"
 	back.custom_minimum_size = Vector2(150, 36 if compact else 44)
 	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	back.pressed.connect(go_back)
@@ -790,7 +823,11 @@ func _show_settings() -> void:
 	keep.custom_minimum_size = Vector2(150, 36 if compact else 44)
 	keep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	keep.pressed.connect(_close_overlay)
-	nav.add_child(keep)
+	if settings_from_setup:  # no game to keep playing
+		keep.free()
+		nav.columns = 1
+	else:
+		nav.add_child(keep)
 	box.add_child(nav)
 
 	if not compact:
@@ -839,27 +876,46 @@ func _train_style_card() -> PanelContainer:
 	var name_label := Label.new()
 	name_label.text = ClaimArt.STYLES[current]
 	name_label.add_theme_font_size_override("font_size", 12 if compact else 13)
-	name_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	name_label.add_theme_color_override("font_color", _ink(0.7))
 	inner.add_child(name_label)
 	return card
 
 
-# Settings: shows one of the four end screens as a win for 30 seconds, without scoring anything.
+# Settings: a button for each of the four ways the game-over card can read, to try it without playing.
+func _game_over_card() -> PanelContainer:
+	var card := _build_setting_card("Try the game-over card", "", [], Callable(), Callable())
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	card.get_child(0).add_child(grid)
+	for i in WinCard.WORDINGS.size():
+		var b := Button.new()
+		b.text = WinCard.WORDINGS[i].name
+		b.custom_minimum_size = Vector2(0, 34 if compact else 40)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_style_seg_button(b, false)
+		b.pressed.connect(_preview_game_over.bind(i))
+		grid.add_child(b)
+	return card
+
+
+# Shows the end screen as a win for a made-up game, without scoring or saving anything. ✕ goes back to Settings.
 func _preview_game_over(wording := -1) -> void:
-	var my_game := game_id
 	_close_overlay()
 	_reset_game_over_card()
 	game_over_preview = true
 	game_over_wording = wording
 	_show_game_over()
-	await get_tree().create_timer(30.0).timeout
+
+
+func _end_game_over_preview() -> void:
 	game_over_preview = false
 	game_over_fact = {}
 	game_over_place = -1
 	_reset_game_over_card()
-	if my_game == game_id and win_card != null:
-		_close_overlay()
-		_show_settings()
+	_close_overlay()
+	_show_settings()
 
 
 func _reset_game_over_card() -> void:
@@ -974,10 +1030,45 @@ func _reload_latest() -> void:
 
 func _panel_style(color: Color) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
+	if light_ui and color.r < 0.12 and color.b < 0.2:  # the navy panels turn cream; colored ones (warnings, notes) stay
+		color = Color(LOOKS.light.bg, color.a)
 	sb.bg_color = color
 	sb.set_corner_radius_all(10)
 	sb.set_content_margin_all(10)
 	return sb
+
+
+# Lines, borders and faded words: white on the dark look, navy on the light one.
+func _ink(alpha := 1.0) -> Color:
+	return Color(LOOKS.light.text if light_ui else Color.WHITE, alpha)
+
+
+# The yellow used for words and outlines, darkened where it would be unreadable on cream.
+func _accent() -> Color:
+	return Color("7a5600") if light_ui else Color("ffd400")
+
+
+# Things that keep their own dark or colored background keep white words in either look.
+func _stay_dark(c: Control) -> void:
+	c.theme = ThemeDB.get_default_theme()
+
+
+# Recolors everything that is already built. Screens opened later read light_ui as they are built.
+func _apply_look() -> void:
+	light_ui = HighScore.look() == "light"
+	theme = _look_theme(LOOKS.light) if light_ui else null
+	PlayerChip.ink = _ink()
+	TicketChip.ink = _ink()
+	backdrop_fill.color = LOOKS.light.bg if light_ui else Color("1b2430")
+	rotate_hint.color = backdrop_fill.color
+	top_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if compact else _panel_style(Color(0.1, 0.14, 0.19, 0.95)))
+	feed_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.93)))
+	tray.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.97)))
+	claim_bar.add_theme_stylebox_override("panel", _panel_style(Color(0.1, 0.14, 0.19, 0.97)))
+	if g != null:
+		for chip in score_box.get_children():
+			chip.queue_redraw()
+		_refresh()
 
 
 func _box(color: Color) -> StyleBoxFlat:
@@ -1091,8 +1182,19 @@ func _build_setup() -> void:
 	look_button.add_theme_font_size_override("font_size", 18 if compact else 22)
 	look_button.pressed.connect(func() -> void:
 		HighScore.set_look("dark" if light else "light")
+		_apply_look()
 		_build_setup())
 	top.add_child(look_button)
+	var settings := Button.new()
+	settings.text = "⚙"
+	settings.tooltip_text = "Settings"
+	settings.custom_minimum_size = small_size
+	settings.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	settings.add_theme_font_size_override("font_size", 18 if compact else 22)
+	settings.pressed.connect(func() -> void:
+		settings_from_setup = true
+		_show_settings())
+	top.add_child(settings)
 	var scores := Button.new()
 	scores.tooltip_text = "Leaderboard"
 	scores.custom_minimum_size = Vector2(0, small_size.y)
@@ -1418,6 +1520,10 @@ func _look_theme(p: Dictionary) -> Theme:
 		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 			t.set_color(key, type, p.text)
 		t.set_color("font_disabled_color", type, Color(p.text, 0.35))
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		t.set_color(key, "CheckBox", p.text)
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+		t.set_stylebox(state, "CheckBox", StyleBoxEmpty.new())  # no button box round a checkbox
 	t.set_stylebox("normal", "LineEdit", _flat(p.field, p.line, 1))
 	t.set_stylebox("focus", "LineEdit", _flat(Color(0, 0, 0, 0), p.sel_border, 2))
 	t.set_color("font_color", "LineEdit", p.text)
@@ -1504,6 +1610,7 @@ func _quit_app() -> void:
 func _show_quiet_nudge(text: String) -> void:
 	if nudge_note == null:
 		nudge_note = PanelContainer.new()
+		_stay_dark(nudge_note)
 		var style := _panel_style(Color("1f3a5a", 0.95))
 		style.set_border_width_all(1)
 		style.border_color = Color(1, 1, 1, 0.25)
@@ -1611,7 +1718,7 @@ func _suggestion() -> Label:
 	var l := Label.new()
 	l.text = "Time for a break? Try %s." % Activities.pick()
 	l.add_theme_font_size_override("font_size", 18 if compact else 24)
-	l.add_theme_color_override("font_color", Color("ffd400"))
+	l.add_theme_color_override("font_color", _accent())
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size.x = minf(560.0, last_dp.x - 80.0) if compact else 560.0
 	return l
@@ -1952,9 +2059,11 @@ func _refresh_feed() -> void:
 	for b in [feed_button, feed_corner_button]:
 		b.disabled = bot_feed.is_empty()
 		_fill_feed_button(b)
-		var col: Color = Color(1, 1, 1, 0.14) if bot_feed.is_empty() else map_view.player_colors[bot_feed.back().who]
+		var col: Color = _ink(0.14) if bot_feed.is_empty() else map_view.player_colors[bot_feed.back().who]
 		for state in ["normal", "hover", "pressed", "disabled"]:
 			var sb := _box(Color("2f3e52") if state == "hover" else Color("232e3d"))
+			if light_ui:
+				sb.bg_color = LOOKS.light.button_hover if state == "hover" else LOOKS.light.button
 			sb.border_color = col
 			b.add_theme_stylebox_override(state, sb)
 	for c in feed_list.get_children():
@@ -2557,7 +2666,7 @@ func _refresh() -> void:
 	var mine := g.phase == "play" and g.current == HUMAN
 	map_view.turn_color = Color.TRANSPARENT if g.phase == "over" else map_view.player_colors[g.current]
 	var fsb := _panel_style(Color(0.1, 0.14, 0.19, 0.92))
-	fsb.border_color = map_view.player_colors[HUMAN] if mine else Color(1, 1, 1, 0.08)
+	fsb.border_color = map_view.player_colors[HUMAN] if mine else _ink(0.08)
 	fsb.set_border_width_all((2 if compact else 4) if mine else 1)
 	if compact:
 		fsb.set_content_margin_all(4)
@@ -2738,7 +2847,7 @@ func _open_overlay(use_phone_scroll := false, fit_width := false) -> VBoxContain
 	var panel := PanelContainer.new()
 	var solid := _panel_style(Color("1b2430"))  # opaque, so the map and buttons behind don't show through
 	solid.set_border_width_all(2)
-	solid.border_color = Color(1, 1, 1, 0.18)
+	solid.border_color = _ink(0.18)
 	panel.add_theme_stylebox_override("panel", solid)
 	if compact and use_phone_scroll:
 		dialog_scroll = ScrollContainer.new()
@@ -2747,7 +2856,7 @@ func _open_overlay(use_phone_scroll := false, fit_width := false) -> VBoxContain
 		dialog_scroll.scroll_deadzone = 8
 		var scrollbar := dialog_scroll.get_v_scroll_bar()
 		scrollbar.custom_minimum_size.x = 20
-		scrollbar.add_theme_stylebox_override("scroll", _box(Color("293746")))
+		scrollbar.add_theme_stylebox_override("scroll", _box(LOOKS.light.field if light_ui else Color("293746")))
 		scrollbar.add_theme_stylebox_override("grabber", _box(Color("a4b7cc")))
 		scrollbar.add_theme_stylebox_override("grabber_highlight", _box(Color("cfdded")))
 		scrollbar.add_theme_stylebox_override("grabber_pressed", _box(Color("cfdded")))
@@ -2798,7 +2907,7 @@ func _open_overlay(use_phone_scroll := false, fit_width := false) -> VBoxContain
 
 func _fit_dialog_scroll() -> void:
 	var inset := _inset()
-	var side_margin := maxf(8.0, (last_dp.x - inset.w - inset.y - 760.0) / 2.0)
+	var side_margin := maxf(8.0, (last_dp.x - inset.w - inset.y - dialog_max_width) / 2.0)
 	var bottom_covered := 0.0
 	if OS.has_feature("web"):
 		var visible_bottom := float(JavaScriptBridge.eval("window.visualViewport ? window.visualViewport.height + window.visualViewport.offsetTop : window.innerHeight"))
@@ -2825,6 +2934,7 @@ func _close_ticket_picker() -> void:
 func _close_overlay() -> void:
 	dialog_rebuild = Callable()
 	dialog_scroll = null
+	dialog_max_width = 760.0
 	if celebration_fx != null:
 		celebration_fx.stop_victory()
 	if map_view != null:
@@ -2895,7 +3005,7 @@ func _show_ticket_dialog() -> void:
 			var on: bool = boxes[i].button_pressed
 			var col: Color = MapView.TICKET_COLORS[int(g.pending_tickets[i].ci) % MapView.TICKET_COLORS.size()]  # fixed per ticket
 			var sb := _box(Color(col, 0.18 if on else 0.0))
-			sb.border_color = col if on else Color(1, 1, 1, 0.25)
+			sb.border_color = col if on else _ink(0.25)
 			frames[i].add_theme_stylebox_override("panel", sb)
 			if on:
 				n += 1
@@ -2921,9 +3031,9 @@ func _show_ticket_dialog() -> void:
 				var pad := StyleBoxEmpty.new()
 				pad.set_content_margin_all(2)
 				cb.add_theme_stylebox_override(st, pad)
-			cb.add_theme_color_override("font_pressed_color", Color.WHITE)
-			cb.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
-			cb.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+			cb.add_theme_color_override("font_pressed_color", _ink())
+			cb.add_theme_color_override("font_hover_pressed_color", _ink())
+			cb.add_theme_color_override("font_color", _ink(0.55))
 		else:
 			cb = CheckBox.new()
 			cb.text = "%s → %s\n%d pts" % [tk.a, tk.b, tk.points]
@@ -3024,16 +3134,17 @@ func _place_cards_peek() -> void:
 # are picked at random. The close button in the corner is the only other thing on screen.
 func _show_game_over() -> void:
 	_bank_time()
-	var scores := g.final_scores()
+	shown_game = GameState.new(["You", "Bot"], randi(), false, setup_board) if game_over_preview else g
+	var scores := shown_game.final_scores()
 	scores.sort_custom(func(a, b): return a.total > b.total)
 	_close_overlay()
 	dialog_rebuild = _show_game_over
 	var human_won: bool = scores[0].player == HUMAN or game_over_preview
 	var mine: int = scores.filter(func(sc): return sc.player == HUMAN)[0].total
 	var opponents: Array = []
-	for i in g.players.size():
+	for i in shown_game.players.size():
 		if i != HUMAN:
-			opponents.append(g.players[i].name)
+			opponents.append(shown_game.players[i].name)
 	if game_over_preview:
 		game_over_place = 0
 	elif game_over_place < 0 and not game_online:  # the leaderboard is for games against bots
@@ -3049,6 +3160,7 @@ func _show_game_over() -> void:
 		game_over_when = Time.get_datetime_dict_from_system()
 
 	overlay = Control.new()
+	_stay_dark(overlay)
 	add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -3059,7 +3171,7 @@ func _show_game_over() -> void:
 	win_card = WinCard.new()
 	win_card.wording = game_over_wording
 	win_card.minutes = _today_seconds() / 60
-	win_card.routes = g.routes_of(HUMAN).size()
+	win_card.routes = shown_game.routes_of(HUMAN).size()
 	win_card.fact = game_over_fact
 	win_card.when = game_over_when
 	win_card.flipped = game_over_flipped
@@ -3073,6 +3185,8 @@ func _show_game_over() -> void:
 	overlay.add_child(egg_fx)
 	egg_fx.z_index = 61
 	win_card.easter_egg.connect(func() -> void: egg_fx.burst_colors(CelebrationFx.RAINBOW))
+	egg_show = -1
+	win_card.hole_tapped.connect(_next_show)
 	if not game_over_flipped:
 		get_tree().create_timer(2.4).timeout.connect(func() -> void: game_over_flipped = true)
 
@@ -3102,12 +3216,21 @@ func _show_game_over() -> void:
 	close.pressed.connect(func() -> void:
 		if match_review != null:
 			match_review.back_requested.emit()  # on score details, ✕ goes back to the card
+		elif game_over_preview:
+			_end_game_over_preview()
 		else:
 			_show_setup())  # the game is over: ✕ leads to a new game, not back to the finished board
 	win_card.route_map_requested.connect(_show_end_map.bind(close))
 
 	if human_won and HighScore.win_celebration() != "off":
 		celebration_fx.start_victory(game_over_style, _human_color())
+
+
+# The black hole on the card backs: swaps whatever is celebrating for the next kind of show.
+func _next_show() -> void:
+	egg_show += 1
+	celebration_fx.clear_all()
+	egg_fx.start_show(egg_show)
 
 
 # The celebration picked in Settings; "Surprise me" picks one of the kinds at random.
@@ -3123,7 +3246,7 @@ func _show_match_review(scores: Array) -> void:
 	win_card.hide()
 	celebration_fx.stop_victory()
 	match_review = MatchReview.new()
-	match_review.game = g
+	match_review.game = shown_game
 	match_review.human = HUMAN
 	match_review.scores = scores
 	match_review.when = game_over_when
@@ -3131,6 +3254,7 @@ func _show_match_review(scores: Array) -> void:
 	match_review.z_index = 60
 	overlay.add_child(match_review)
 	match_review.easter_egg.connect(func() -> void: egg_fx.burst_colors(CelebrationFx.TRANS_PRIDE))
+	match_review.hole_tapped.connect(_next_show)
 	match_review.back_requested.connect(func() -> void:
 		match_review.hide()
 		match_review.queue_free()
@@ -3148,13 +3272,14 @@ func _show_end_map(card_close: Button) -> void:
 	win_card.hide()
 	card_close.hide()  # the map has its own ✕ in the same corner
 	celebration_fx.stop_victory()
+	egg_fx.clear_all()
 	end_map = Control.new()
 	end_map.z_index = 60
 	overlay.add_child(end_map)
 	end_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var map := MapView.new()
 	map.name = "Map"
-	map.g = g
+	map.g = shown_game
 	map.my_seat = HUMAN
 	map.player_colors = map_view.player_colors
 	map.claim_style = map_view.claim_style
@@ -3276,10 +3401,12 @@ func _confirm_leaderboard_quit(in_game: bool, on_back: Callable, board_id: Strin
 # An "Are you sure?!" dialog whose Yes button is greyed out for 3 seconds, with the safe No first.
 func _slow_confirm(message: String, no_text: String, yes_text: String, on_no: Callable, on_yes: Callable) -> void:
 	var rebuild := dialog_rebuild
-	var box := _open_overlay(true)
+	var box := _open_overlay(false, true)  # a small box in the middle, only as big as what's in it
+	box.custom_minimum_size.x = 0
 	dialog_rebuild = rebuild
 	var title := Label.new()
 	title.text = "Are you sure?!"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 26)
 	title.add_theme_color_override("font_color", Color("ff6b5e"))
 	box.add_child(title)
@@ -3288,11 +3415,11 @@ func _slow_confirm(message: String, no_text: String, yes_text: String, on_no: Ca
 	row.add_theme_constant_override("separation", 10)
 	var no := Button.new()
 	no.text = no_text
-	no.custom_minimum_size = Vector2(200, 48)
+	no.custom_minimum_size = Vector2(140, 48)
 	no.pressed.connect(on_no)
 	row.add_child(no)
 	var yes := Button.new()
-	yes.custom_minimum_size = Vector2(200, 48)
+	yes.custom_minimum_size = Vector2(140, 48)
 	yes.disabled = true
 	yes.pressed.connect(on_yes)
 	row.add_child(yes)
@@ -3313,6 +3440,9 @@ func _show_leaderboard(in_game := false, on_back := Callable(), board_id := "") 
 	var box := _open_overlay(true)
 	dialog_rebuild = _show_leaderboard.bind(in_game, on_back, board_id)
 	box.custom_minimum_size = Vector2(0 if compact else 640.0, 0)
+	if compact:  # 70% of the screen's width, with room on both sides to tap out of it
+		dialog_max_width = roundf((last_dp.x - _inset().w - _inset().y) * 0.7)
+		_fit_dialog_scroll()
 	var title := Label.new()
 	title.text = "Leaderboard"
 	title.add_theme_font_size_override("font_size", 24)
@@ -3401,9 +3531,24 @@ func _show_leaderboard(in_game := false, on_back := Callable(), board_id := "") 
 	quit.text = "Quit"
 	quit.pressed.connect(_confirm_leaderboard_quit.bind(in_game, on_back, board_id))
 	box.add_child(quit)
-	box.add_child(_suggestion())
+	var tip := _suggestion()
+	if compact:
+		tip.custom_minimum_size.x = 0  # wraps to the narrower panel instead of widening it
+	box.add_child(tip)
 	if compact:
 		_allow_dialog_swipe(box)
+		# A tap outside the panel closes it: on the dimmed background, or in the empty space under a short list.
+		_on_tap(overlay.get_child(0), go_back)
+		var scroll := dialog_scroll
+		var panel: Control = scroll.get_child(scroll.get_child_count() - 1)
+		var press := [Vector2.ZERO]
+		scroll.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+				var at: Vector2 = scroll.get_global_transform() * ev.position
+				if ev.pressed:
+					press[0] = at
+				elif at.distance_to(press[0]) < 10.0 and not panel.get_global_rect().has_point(at):
+					go_back.call())
 	else:
 		box.add_child(_section("or tap anywhere to go back"))
 		for node in overlay.get_children() + overlay.find_children("*", "PanelContainer", true, false) + overlay.find_children("*", "ScrollContainer", true, false):
@@ -3443,7 +3588,7 @@ func _net_dialog_title(box: VBoxContainer, text: String) -> void:
 	var title := Label.new()
 	title.text = text
 	title.add_theme_font_size_override("font_size", 20 if compact else 26)
-	title.add_theme_color_override("font_color", Color("ffd400"))
+	title.add_theme_color_override("font_color", _accent())
 	box.add_child(title)
 
 
@@ -3471,7 +3616,7 @@ func _show_invite() -> void:
 		code_row.add_child(code_button)
 		var tap := Label.new()
 		tap.text = "Tap to copy"
-		tap.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
+		tap.add_theme_color_override("font_color", _ink(0.6))
 		code_row.add_child(tap)
 		box.add_child(code_row)
 		var link := LineEdit.new()  # selectable, so the link can be copied by hand too
@@ -3644,7 +3789,7 @@ func _show_typed_code() -> void:
 		return
 	var shown := net_typed.strip_edges().to_upper()
 	net_code_box.text = shown if shown != "" else "Tap to type the code"
-	net_code_box.add_theme_color_override("font_color", Color.WHITE if shown != "" else Color(1, 1, 1, 0.55))
+	net_code_box.add_theme_color_override("font_color", _ink() if shown != "" else _ink(0.55))
 
 
 func _on_net_typing(text: String) -> void:
