@@ -26,7 +26,14 @@ var nudge_note: PanelContainer  # the quiet note at the top of the screen, made 
 var nudge_tween: Tween
 var break_check := 0.0
 var bar_height := 0.0  # tallest the bottom bar has been
-var game_started_msec := 0  # when the current game began, for the leaderboard time
+const CLOCK_GAP_MSEC := 2000  # a longer wait than this between frames means the app was in the background or the phone was locked
+const BANK_MSEC := 15000  # play time is added to the saved log this often, so a page the phone drops loses little
+
+var play_msec := 0  # time played in the current game while it was on screen, for the leaderboard time
+var unbanked_msec := 0  # the part of play time not in the saved log yet
+var clock_last_msec := 0  # when the play clock last ticked
+var clock_paused := false  # on the new-game, goodbye and break screens
+var app_away := false  # desktop: another app is in front
 var setup_color := 0  # index into MapView.PLAYER_COLORS
 var setup_name := ""  # the human's name; empty plays as "You"
 var setup_bots := 1
@@ -108,37 +115,61 @@ var net_bots := 0  # bots in an online game, besides the two of you
 var update_check: UpdateCheck  # web: notices a newer deploy while the app stays open
 
 
-# Seconds of the game in progress, which is not in the saved log until it ends or is left.
-func _game_seconds() -> int:
-	if g != null and g.phase != "over":
-		return (Time.get_ticks_msec() - game_started_msec) / 1000
-	return 0
-
-
-# Seconds played today (since midnight): the saved log plus the game in progress.
-func _today_seconds() -> int:
-	return HighScore.played_today() + _game_seconds()
-
-
-# Seconds played in the last `days` days: the saved log plus the game in progress.
-func _played_seconds(days: int) -> int:
-	return HighScore.played_within(days) + _game_seconds()
-
-
-# A game that is left unfinished (new game, quit) still counts toward screen time. The clock restarts so nothing is counted twice.
-func _log_unfinished_game() -> void:
-	if g == null or g.phase == "over":  # a finished game was logged when it ended
+# Adds the time since the last frame to the play clock. Phones stop drawing frames while the app is in the background
+# or the screen is locked, so a long gap is time away, not play.
+func _tick_clock(now: int) -> void:
+	var step := now - clock_last_msec
+	clock_last_msec = now
+	if g == null or g.phase == "over" or clock_paused or app_away or step > CLOCK_GAP_MSEC:
 		return
-	var seconds := (Time.get_ticks_msec() - game_started_msec) / 1000
-	if seconds > 0:
-		HighScore.log_time(seconds)
-	game_started_msec = Time.get_ticks_msec()
-	_save_game()  # so a resumed game doesn't bring the logged time back
+	play_msec += step
+	unbanked_msec += step
+	if unbanked_msec >= BANK_MSEC:
+		_bank_time()
+
+
+# Moves the whole seconds played since the last time into the saved log.
+func _bank_time() -> void:
+	HighScore.log_time(unbanked_msec / 1000)
+	unbanked_msec %= 1000
+
+
+func _notification(what: int) -> void:
+	if OS.has_feature("web"):  # there the browser stops the frames instead
+		return
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		app_away = true
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		app_away = false
+
+
+# Seconds played in the game in progress, on any day.
+func _game_seconds() -> int:
+	return play_msec / 1000 if g != null and g.phase != "over" else 0
+
+
+# Seconds played today (since midnight): the saved log plus the last few seconds.
+func _today_seconds() -> int:
+	return HighScore.played_today() + unbanked_msec / 1000
+
+
+# Seconds played in the last `days` days: the saved log plus the last few seconds.
+func _played_seconds(days: int) -> int:
+	return HighScore.played_within(days) + unbanked_msec / 1000
+
+
+# Leaving a game unfinished (new game, quit, break): stops the clock and saves the time and the game.
+func _pause_game() -> void:
+	clock_paused = true
+	_bank_time()
+	if g != null and g.phase != "over":
+		_save_game()
 
 
 # Checked once a second. Reopening the app doesn't reset anything: the total comes from the saved log, and the latest
 # nudge shown today is saved too, so a reload doesn't show it again.
 func _process(delta: float) -> void:
+	_tick_clock(Time.get_ticks_msec())
 	break_check += delta
 	if break_check < 1.0:
 		return
@@ -1003,7 +1034,7 @@ func _card_button(card: String, text: String) -> Button:
 # ---- Game flow ----
 
 func _show_setup() -> void:
-	_log_unfinished_game()  # "New game" abandons the one in progress
+	_pause_game()  # "New game" abandons the one in progress
 	game_id += 1  # stops any bot loop still running
 	_leave_online()
 	busy = false
@@ -1450,7 +1481,7 @@ func _can_quit() -> bool:
 
 # A page can't close itself, so on the web Quit tries anyway and otherwise says it is safe to leave.
 func _quit_app() -> void:
-	_log_unfinished_game()
+	_pause_game()
 	if not OS.has_feature("web"):
 		get_tree().quit()
 		return
@@ -1539,7 +1570,7 @@ func _show_break_reminder(nudge: Dictionary) -> void:
 
 # Saves the game and leaves, like Quit. A web page can't close itself, so there it shows a resting screen instead.
 func _take_break() -> void:
-	_log_unfinished_game()  # banks today's play and saves the game, so nothing is lost
+	_pause_game()  # banks today's play and saves the game, so nothing is lost
 	if not OS.has_feature("web"):
 		get_tree().quit()
 		return
@@ -1560,7 +1591,7 @@ func _show_on_break() -> void:
 	back.text = "Back to the game"
 	back.custom_minimum_size = Vector2(0, 44)
 	back.pressed.connect(func() -> void:
-		game_started_msec = Time.get_ticks_msec()  # time on this screen was a break, not play
+		clock_paused = false  # time on this screen was a break, not play
 		_close_overlay())
 	box.add_child(back)
 
@@ -1653,7 +1684,8 @@ func _section(text: String) -> Label:
 func _start_game(friend: Dictionary = {}) -> void:
 	_close_overlay()
 	_close_ticket_picker()  # a game restarted from the menu while still choosing tickets
-	game_started_msec = Time.get_ticks_msec()
+	play_msec = 0
+	clock_paused = false
 	var with_friend := not friend.is_empty()
 	var human := setup_name if setup_name != "" else ("Host" if with_friend else "You")
 	HighScore.save_name(setup_name)
@@ -1722,7 +1754,7 @@ func _save_game() -> void:
 		return
 	SavedGame.save(g, {
 		"player_colors": map_view.player_colors, "claim_style": map_view.claim_style,
-		"elapsed": (Time.get_ticks_msec() - game_started_msec) / 1000, "bot_log": bot_log, "my_log": my_log, "bot_feed": bot_feed,
+		"elapsed": play_msec / 1000, "bot_log": bot_log, "my_log": my_log, "bot_feed": bot_feed,
 		"unpinned": map_view.hidden_tickets.keys(), "show_pinned": map_view.show_tickets,
 	})
 
@@ -1745,7 +1777,8 @@ func _resume_game() -> bool:
 	game_over_place = -1
 	game_over_fact = {}
 	_reset_game_over_card()
-	game_started_msec = Time.get_ticks_msec() - int(extra.get("elapsed", 0)) * 1000
+	play_msec = int(extra.get("elapsed", 0)) * 1000  # already in the saved log, on the days it was played
+	clock_paused = false
 	map_view.reset_view()
 	map_view.claim_style = HighScore.train_style()  # the Settings pick, also for a game saved before it changed
 	map_view.player_colors = colors
@@ -2960,6 +2993,7 @@ func _place_cards_peek() -> void:
 # outside, with a New York fact and its Wikipedia link. The wording (one of four) and the celebration (one of ten)
 # are picked at random. The close button in the corner is the only other thing on screen.
 func _show_game_over() -> void:
+	_bank_time()
 	var scores := g.final_scores()
 	scores.sort_custom(func(a, b): return a.total > b.total)
 	_close_overlay()
@@ -2974,7 +3008,7 @@ func _show_game_over() -> void:
 		game_over_place = 0
 	elif game_over_place < 0 and not game_online:  # the leaderboard is for games against bots
 		game_over_place = HighScore.submit(mine, opponents.size(), g.players[HUMAN].name, opponents,
-			(Time.get_ticks_msec() - game_started_msec) / 1000, 0, g.board_id)
+			play_msec / 1000, g.board_id)
 	if game_over_fact.is_empty():
 		game_over_fact = NycFacts.pick()
 	if game_over_wording < 0:
@@ -2994,7 +3028,7 @@ func _show_game_over() -> void:
 	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	win_card = WinCard.new()
 	win_card.wording = game_over_wording
-	win_card.minutes = maxi(_today_seconds(), (Time.get_ticks_msec() - game_started_msec) / 1000) / 60
+	win_card.minutes = _today_seconds() / 60
 	win_card.routes = g.routes_of(HUMAN).size()
 	win_card.fact = game_over_fact
 	win_card.when = game_over_when
@@ -3157,7 +3191,7 @@ func _show_screen_time() -> void:
 		grid.add_child(time_label)
 	box.add_child(grid)
 	var now_playing := _game_seconds()
-	box.add_child(_section("Includes the game in progress (%s so far)." % HighScore.format_time(now_playing) if now_playing > 0 else "Every game counts, finished or not."))
+	box.add_child(_section("The game in progress is included. You have played it for %s in all." % HighScore.format_time(now_playing) if now_playing > 0 else "Every game counts, finished or not."))
 	var back := Button.new()
 	back.text = "Back"
 	var go_back := func() -> void:
@@ -3705,7 +3739,8 @@ func _begin_joined_game(msg: Dictionary) -> void:
 	net_on = true
 	net_screen = ""
 	net_rev = int(msg.get("rev", 0))
-	game_started_msec = Time.get_ticks_msec()
+	play_msec = 0
+	clock_paused = false
 	map_view.reset_view()
 	map_view.claim_style = HighScore.train_style()
 	map_view.player_colors = colors
