@@ -393,6 +393,8 @@ func _leave_button(text: String, bg: Color, fg: Color) -> Button:
 		var bsb := StyleBoxFlat.new()
 		bsb.bg_color = bg if st != "hover" else bg.lightened(0.08)
 		bsb.set_corner_radius_all(10)
+		bsb.content_margin_left = 16  # room between the words and the button's edges
+		bsb.content_margin_right = 16
 		b.add_theme_stylebox_override(st, bsb)
 	return b
 

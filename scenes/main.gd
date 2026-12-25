@@ -570,7 +570,7 @@ func _place_map() -> void:
 	var bottom := compact and hide_bottom
 	var side_hidden := compact and hide_side
 	top_frame.visible = not top
-	bar_frame.visible = not bottom and not (compact and picker_panel != null)  # phones: the ticket picker sits in its place
+	bar_frame.visible = not bottom and picker_panel == null  # the ticket picker sits in its place, with no second set of cards behind it
 	side.visible = compact and not side_hidden
 	hide_all_button.visible = compact
 	hide_all_button.text = "Show UI" if hide_all else "Map only"
@@ -2865,7 +2865,7 @@ func _show_ticket_dialog() -> void:
 	stack.add_theme_constant_override("separation", 6)
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	margin.add_child(stack)
-	# No copy of your hand or the face-up cards here: they are back in the bar as soon as you press Keep.
+	# No cards in the picker itself: your hand and the draw cards sit just above it (_build_cards_peek).
 	var suggested_pair := g.opening_shared_trains >= 0
 	if suggested_pair and not compact:
 		var note := "Suggested pair shares %d train spaces." % g.opening_shared_trains
@@ -2969,7 +2969,37 @@ func _build_cards_peek() -> PanelContainer:
 			pc.custom_minimum_size = Vector2(44, 52)
 			pc.get_child(0).add_theme_font_size_override("font_size", 18)
 	row.add_child(hand)
+	# To the right of your hand: what there is to draw. Only to look at; you draw from the bar after Keep.
+	row.add_child(VSeparator.new())
+	row.add_child(_section("To draw"))
+	row.add_child(_draw_row())
 	return peek
+
+
+# The face-up cards and the deck, as they look in the bar but not tappable.
+func _draw_row() -> HBoxContainer:
+	var drow := HBoxContainer.new()
+	drow.add_theme_constant_override("separation", 4)
+	var cards: Array = g.face_up.filter(func(c: String) -> bool: return c != "")
+	cards.append("deck")
+	for card in cards:
+		var pc := PanelContainer.new()
+		pc.custom_minimum_size = Vector2(22, 36) if compact else Vector2(44, 52)
+		pc.add_theme_stylebox_override("panel", _rainbow() if card == GameState.WILD else _box(MapView.CARD_COLORS["gray" if card == "deck" else card]))
+		var l := Label.new()
+		if card == "deck":
+			l.text = "DECK\n%d" % (g.train_deck.size() + g.discard.size())
+		elif card == GameState.WILD:
+			l.text = "★"
+			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+			l.add_theme_constant_override("outline_size", 5)
+		l.add_theme_font_size_override("font_size", (9 if card == "deck" else 12) if compact else (13 if card == "deck" else 18))
+		l.add_theme_color_override("font_color", _text_color("gray" if card == "deck" else card))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pc.add_child(l)
+		drow.add_child(pc)
+	return drow
 
 
 # Sits on top of the picker, and the map ends above it so no stop is hidden while you choose.
