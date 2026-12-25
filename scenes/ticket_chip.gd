@@ -2,6 +2,7 @@ class_name TicketChip
 extends Control
 # A destination ticket as a colored badge; the same color rings its cities on the map.
 
+static var ink := Color.WHITE  # words and faint lines: navy on the light look
 var color := Color.WHITE
 var points := 0
 var done := false
@@ -48,6 +49,6 @@ func _draw() -> void:
 	if done:
 		draw_polyline(PackedVector2Array([Vector2(cx - 6, cy), Vector2(cx - 1, cy + 5), Vector2(cx + 7, cy - 6)]), Color("81c784"), 3.0)
 	var fs := 15 if compact else 18
-	draw_string(font, Vector2(cx + r + 6, cy + fs * 0.38), str(points), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.4 if done else 1.0))
+	draw_string(font, Vector2(cx + r + 6, cy + fs * 0.38), str(points), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(ink, 0.4 if done else 1.0))
 	if not shown and not done:  # struck through: hidden from the map
-		draw_line(Vector2(6, size.y - 6), Vector2(size.x - 6, 6), Color(1, 1, 1, 0.8), 2.5)
+		draw_line(Vector2(6, size.y - 6), Vector2(size.x - 6, 6), Color(ink, 0.8), 2.5)

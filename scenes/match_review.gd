@@ -4,6 +4,7 @@ extends Control
 
 signal back_requested
 signal easter_egg  # the hidden spot (the NYR badge) was tapped
+signal hole_tapped  # the hidden spot on the black punched hole was tapped
 
 const INK := WinCard.INK
 const NAVY := WinCard.LINK
@@ -66,6 +67,7 @@ func _render() -> void:
 	scroll.add_child(content)
 	_build_overview(content)
 	add_child(WinCard.badge_spot(size, func() -> void: easter_egg.emit()))
+	add_child(WinCard.hole_spot(size, func() -> void: hole_tapped.emit()))
 
 
 ## The two dot-printed lines at the top: the score, then the place and the date.

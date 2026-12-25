@@ -6,6 +6,7 @@ extends Control
 signal score_details_requested
 signal route_map_requested
 signal easter_egg  # the hidden spot on the back of the card was tapped
+signal hole_tapped  # the hidden spot on the black punched hole above it was tapped
 
 const FRONT := preload("res://assets/win_card/front.jpg")
 const BACK := preload("res://assets/win_card/back.jpg")
@@ -297,6 +298,9 @@ func _build_back(card_size: Vector2) -> void:
 	var egg := badge_spot(card_size, func() -> void: easter_egg.emit())
 	_back.add_child(egg)
 	_own_no_flip.append(egg)
+	var hole := hole_spot(card_size, func() -> void: hole_tapped.emit())
+	_back.add_child(hole)
+	_own_no_flip.append(hole)
 
 
 ## The hidden spot over the NYR badge on a card back of this size. Score details uses it too.
@@ -312,6 +316,16 @@ static func badge_spot(card_size: Vector2, on_tap: Callable) -> Control:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:  # a tap arrives as a mouse press too
 			on_tap.call())
 	return egg
+
+
+## The hidden spot over the black punched hole, just above the NYR badge. Score details uses it too.
+static func hole_spot(card_size: Vector2, on_tap: Callable) -> Control:
+	var spot := badge_spot(card_size, on_tap)
+	spot.name = "Hole"
+	var r := card_size.y * 0.075
+	spot.position = card_size * Vector2(684.0 / 744.0, 292.0 / 474.0) - Vector2(r, r)
+	spot.size = Vector2(r, r) * 2.0
+	return spot
 
 
 # The blue text buttons at the bottom of the back.
