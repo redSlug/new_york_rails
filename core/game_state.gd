@@ -3,7 +3,7 @@ extends RefCounted
 
 ## Trains each player starts with, by player count. Fewer players need more trains to use the board;
 ## with 5 players 30 claims about 47 of the 65 routes, with 2 players 40 claims about 27.
-const TRAINS_BY_PLAYERS := {2: 40, 3: 36, 4: 33, 5: 30}
+const TRAINS_BY_PLAYERS := {2: 48, 3: 40, 4: 36, 5: 32}
 const WILD := "wild"
 const END_TRAINS := 2
 const MAX_TURNS := 250
