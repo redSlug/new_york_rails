@@ -70,6 +70,17 @@ func phone_at(screen: Vector2i) -> void:
 	check(setup_buttons.all(func(b: Button) -> bool: return b.text != "Use random tickets" and not b.text.begins_with("Classic")), tag + "no Classic maps or Use random tickets buttons")
 	var chips_found: Array = setup_buttons.filter(func(b: Button) -> bool: return b.text.contains("●"))
 	check(chips_found.size() == m.setup_bots, tag + "one chip per bot")
+	# On an actual phone the boards too busy for it aren't offered.
+	m.on_phone = true
+	m._build_setup()
+	await frames(2)
+	var phone_pick: OptionButton = m.overlay.find_children("*", "OptionButton", true, false)[0]
+	var offered: Array = range(phone_pick.item_count).map(func(i: int) -> String: return phone_pick.get_item_metadata(i))
+	check(offered == [MapData.NYC, MapData.SUBWAY_MINI, MapData.MANHATTAN], tag + "a phone is offered only the friendly boards (%s)" % [offered])
+	m.on_phone = false
+	m._build_setup()
+	await frames(2)
+	check(m.overlay.find_children("*", "OptionButton", true, false)[0].item_count == MapData.BOARDS.size(), tag + "a tablet or computer is offered every board")
 	# Three bots: a plain tap changes only the bot you tapped, every time, and the chips are big enough to hit.
 	m.setup_bots = 3
 	m.setup_bot_levels = [Bot.REGULAR]
