@@ -1436,7 +1436,12 @@ func _build_setup() -> void:
 			preview_text.text = "Dealt at random when the game starts."
 	var deal_best := func() -> void:
 		# The ticket draw is seeded before the starting cards are dealt to the players.
-		setup_route_preview = GameState.new(["You", "Bot"], randi(), true, setup_board)
+		# Only a few pairs are good enough to suggest, so draw again rather than show the same one twice running.
+		var last: Array = [] if setup_route_preview == null else setup_route_preview.pending_tickets.slice(0, 2)
+		for attempt in 5:
+			setup_route_preview = GameState.new(["You", "Bot"], randi(), true, setup_board)
+			if setup_route_preview.pending_tickets.slice(0, 2) != last:
+				break
 		refresh_preview.call()
 	best_button.pressed.connect(deal_best)
 	random_button.pressed.connect(func() -> void:

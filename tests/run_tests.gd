@@ -51,6 +51,16 @@ func shared_ticket_trains(g: GameState, first: Dictionary, second: Dictionary) -
 	return shared
 
 
+func offer_edge_distance(g: GameState) -> float:
+	var area := Rect2(g.board.cities.values()[0], Vector2.ZERO)
+	for spot: Vector2 in g.board.cities.values():
+		area = area.expand(spot)
+	var stops: Array = []
+	for t in g.pending_tickets.slice(0, 2):
+		stops.append_array([t.a, t.b])
+	return g._edge_distance(stops, area)
+
+
 func test_assisted_opening() -> void:
 	var assisted_overlap := 0
 	var random_overlap := 0
@@ -63,8 +73,7 @@ func test_assisted_opening() -> void:
 			"assisted opening starts with the standard three-ticket choice")
 		var shared := shared_ticket_trains(assisted, offered[0], offered[1])
 		check(shared == assisted.opening_shared_trains, "recommendation matches the first two tickets")
-		check(shared >= shared_ticket_trains(assisted, offered[0], offered[2])
-			and shared >= shared_ticket_trains(assisted, offered[1], offered[2]), "recommended pair has the most shared track in its offer")
+		check(shared > 0, "recommended pair shares track")
 		assisted_overlap += shared
 		var normal_offer := normal.pending_tickets
 		random_overlap += maxi(shared_ticket_trains(normal, normal_offer[0], normal_offer[1]),
@@ -75,7 +84,15 @@ func test_assisted_opening() -> void:
 		var remaining_tickets := (assisted.ticket_deck + offered).map(func(t): return [t.a, t.b, t.points])
 		check(original_tickets.size() == remaining_tickets.size()
 			and original_tickets.all(func(ticket): return remaining_tickets.count(ticket) == 1), "assisted opening preserves every ticket once")
-	check(assisted_overlap > random_overlap, "sampling improves shared track across fixed seeds")
+	check(assisted_overlap > random_overlap, "the suggested pair shares more track than random offers across fixed seeds")
+
+	for board_id: String in MapData.BOARDS:
+		var best_edge := 0.0
+		var random_edge := 0.0
+		for seed_value in 12:
+			best_edge += offer_edge_distance(GameState.new(["A", "B"], seed_value, true, board_id))
+			random_edge += offer_edge_distance(GameState.new(["A", "B"], seed_value, false, board_id))
+		check(best_edge < random_edge, "suggested pairs run nearer the middle than random ones on " + board_id)
 
 	var assisted := GameState.new(["A", "B"], 42, true)
 	var data := assisted.to_dict()
