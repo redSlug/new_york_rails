@@ -41,6 +41,7 @@ var setup_bot_levels: Array = []  # each bot's level (Bot.LEVELS), in seat order
 var setup_board := MapData.NYC
 var setup_route_preview: GameState
 var compact := false  # phone-sized window: the map fills the screen, controls float at the edges
+var on_phone := false  # an actual phone, not a tablet or a narrow window: busy boards aren't offered
 var tray_shift := Vector2.ZERO  # how far the player has dragged the tray from its home spot
 var tray_drag := {"down": false}
 var tray_open := false  # the face-up cards panel (compact only)
@@ -196,6 +197,7 @@ func _process(delta: float) -> void:
 
 
 func _ready() -> void:
+	on_phone = _detect_phone()
 	setup_bots = clampi(HighScore.saved_bots(), 1, MAX_BOTS)
 	setup_bot_levels = HighScore.saved_bot_levels()
 	ThemeDB.fallback_font = load("res://assets/DejaVuSans.ttf")  # the built-in font lacks arrows and stars, and a web build has no system fonts to borrow
@@ -1236,7 +1238,7 @@ func _build_setup() -> void:
 	var board_description := _section("")
 	board_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var hooks := {}  # lambdas copy plain locals when made, so the ones filled in later live here
-	left.add_child(_board_picker(setup_board, func(board_id: String) -> void:
+	left.add_child(_board_picker(setup_board, on_phone, func(board_id: String) -> void:
 		if setup_board != board_id:
 			setup_board = board_id
 			setup_route_preview = null
@@ -1557,8 +1559,16 @@ func _allow_dialog_swipe(box: VBoxContainer) -> void:
 			button.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
-# Every board in one dropdown, the original New York City board first.
-func _board_picker(selected: String, on_selected: Callable) -> OptionButton:
+# A touch screen whose short side is phone-sized. Tablets (600 and up) and computers don't count.
+func _detect_phone() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	return bool(JavaScriptBridge.eval("matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600"))
+
+
+# Every board in one dropdown, the original New York City board first. With friendly_only, the boards too busy
+# for a phone are left out (except the selected one, say after joining a friend's game on it).
+func _board_picker(selected: String, friendly_only: bool, on_selected: Callable) -> OptionButton:
 	var pick := OptionButton.new()
 	pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pick.custom_minimum_size.y = 38 if compact else 44
@@ -1566,7 +1576,8 @@ func _board_picker(selected: String, on_selected: Callable) -> OptionButton:
 		pick.add_theme_font_size_override("font_size", 14)
 	var ids: Array = [MapData.NYC]
 	for board_id: String in MapData.BOARDS:
-		if board_id != MapData.NYC:
+		if board_id != MapData.NYC and (not friendly_only or board_id == selected
+				or not MapData.BOARDS[board_id].get("phone_unfriendly", false)):
 			ids.append(board_id)
 	for i in ids.size():
 		var note := " (not mobile friendly)" if MapData.BOARDS[ids[i]].get("phone_unfriendly", false) else ""
@@ -3452,7 +3463,7 @@ func _show_leaderboard(in_game := false, on_back := Callable(), board_id := "") 
 	board_row.add_theme_constant_override("separation", 10)
 	box.add_child(board_row)
 	board_row.add_child(_section("Board"))
-	board_row.add_child(_board_picker(board_id, func(selected: String) -> void:
+	board_row.add_child(_board_picker(board_id, false, func(selected: String) -> void:
 		if selected != board_id:
 			_show_leaderboard(in_game, on_back, selected)))
 	var board := HighScore.top(0, board_id)
