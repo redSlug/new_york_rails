@@ -1569,7 +1569,8 @@ func _board_picker(selected: String, on_selected: Callable) -> OptionButton:
 		if board_id != MapData.NYC:
 			ids.append(board_id)
 	for i in ids.size():
-		pick.add_item(MapData.BOARDS[ids[i]].title, i)
+		var note := " (not mobile friendly)" if MapData.BOARDS[ids[i]].get("phone_unfriendly", false) else ""
+		pick.add_item(MapData.BOARDS[ids[i]].title + note, i)
 		pick.set_item_metadata(i, ids[i])
 		if ids[i] == selected:
 			pick.select(i)

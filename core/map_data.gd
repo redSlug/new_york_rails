@@ -6,8 +6,10 @@ const MANHATTAN := "manhattan"
 const STATE := "ny_state"
 const BROOKLYN := "brooklyn"
 const SUBWAY := "subway"
+const SUBWAY_MINI := "subway_mini"
 const EXTRA_BOARDS := preload("res://core/extra_boards.gd")
 const SUBWAY_BOARD := preload("res://core/subway_board.gd")
+const SUBWAY_MINI_BOARD := preload("res://core/subway_mini_board.gd")
 
 # A schematic map in the spirit of the subway diagram: neighborhoods sit on a loose grid inside a
 # rectangle. Manhattan runs down the left edge, the Bronx along the top, Queens on the right,
@@ -109,7 +111,14 @@ static var BOARDS := {
 		"tickets": SUBWAY_BOARD.SUBWAY_TICKETS, "short_names": SUBWAY_BOARD.SUBWAY_SHORT_NAMES,
 		"major": SUBWAY_BOARD.SUBWAY_MAJOR, "colors": SUBWAY_COLORS, "max_zoom": 8.0,
 		"starting_trains": {2: 45, 3: 40, 4: 36, 5: 32}, "max_ticket_cost": 16,
-		"bounds": SUBWAY_BOARD.SUBWAY_BOUNDS, "labels": {},
+		"bounds": SUBWAY_BOARD.SUBWAY_BOUNDS, "labels": {}, "phone_unfriendly": true,
+	},
+	SUBWAY_MINI: {
+		"title": "NYC Subway Mini", "short_title": "Subway Mini", "description": "29 big stops, sized for a phone",
+		"cities": SUBWAY_MINI_BOARD.CITIES, "routes": _listed_routes(SUBWAY_MINI_BOARD.CITIES, SUBWAY_MINI_BOARD.ROUTES, 55.0),
+		"tickets": SUBWAY_MINI_BOARD.TICKETS, "short_names": SUBWAY_MINI_BOARD.SHORT_NAMES, "colors": SUBWAY_COLORS,
+		"starting_trains": {2: 38, 3: 32, 4: 28, 5: 25}, "max_ticket_cost": 14,
+		"bounds": Rect2(0, 0, 1390, 720), "labels": {},
 	},
 	NYC: {
 		"title": "New York City", "short_title": "NYC", "description": "29 neighborhoods across the five boroughs",
@@ -128,7 +137,7 @@ static var BOARDS := {
 		"title": "New York State", "short_title": "NY State", "description": "Regional hubs and cross-state corridors",
 		"cities": EXTRA_BOARDS.STATE_CITIES, "routes": _build_routes(EXTRA_BOARDS.STATE_CITIES, 235.0, 56.0),
 		"tickets": EXTRA_BOARDS.STATE_TICKETS, "short_names": EXTRA_BOARDS.STATE_SHORT_NAMES,
-		"starting_trains": {2: 40, 3: 35, 4: 31, 5: 26}, "max_ticket_cost": 18,
+		"starting_trains": {2: 40, 3: 35, 4: 31, 5: 26}, "max_ticket_cost": 18, "phone_unfriendly": true,
 		"bounds": Rect2(0, -20, 1490, 820), "classic": true,
 		"labels": {"WESTERN NY": Vector2(200, 135), "NORTH COUNTRY": Vector2(845, 40),
 			"SOUTHERN TIER": Vector2(410, 718), "HUDSON VALLEY": Vector2(955, 772),
@@ -139,12 +148,21 @@ static var BOARDS := {
 		"cities": EXTRA_BOARDS.BROOKLYN_CITIES,
 		"routes": _build_routes(EXTRA_BOARDS.BROOKLYN_CITIES, 330.0, 46.0, 6),
 		"tickets": EXTRA_BOARDS.BROOKLYN_TICKETS, "short_names": EXTRA_BOARDS.BROOKLYN_SHORT_NAMES,
-		"starting_trains": {2: 42, 3: 40, 4: 38, 5: 35}, "max_ticket_cost": 16,
+		"starting_trains": {2: 42, 3: 40, 4: 38, 5: 35}, "max_ticket_cost": 16, "phone_unfriendly": true,
 		"bounds": Rect2(0, -55, 1245, 935), "classic": true,
 		"labels": {"EAST RIVER": Vector2(321, 45), "NORTH BROOKLYN": Vector2(1010, 60),
 			"SOUTH SHORE": Vector2(765, 863)},
 	},
 }
+
+
+# Straight routes written out as [from, to, color, lines]; length follows the distance, as on the generated boards.
+static func _listed_routes(cities: Dictionary, listed: Array, train_unit: float) -> Array:
+	var out := []
+	for r: Array in listed:
+		var d: float = cities[r[0]].distance_to(cities[r[1]])
+		out.append({"a": r[0], "b": r[1], "length": clampi(roundi((d - 15.0) / train_unit), 1, 6), "color": r[2], "lines": r[3]})
+	return out
 
 
 # Card colors used on a board.
