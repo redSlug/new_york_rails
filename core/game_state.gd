@@ -8,7 +8,8 @@ const WILD := "wild"
 const END_TRAINS := 2
 const MAX_TURNS := 250
 const TICKET_COLOR_COUNT := 8  # size of MapView.TICKET_COLORS
-const OPENING_OFFER_SAMPLES := 8
+const OPENING_TOP_PAIRS := 10  # "Best pair" deals one of this many best-scoring pairs
+const OPENING_EDGE_WEIGHT := 0.6  # how much being out by the edge of the board counts against a pair
 
 var board_id: String
 var board: Dictionary
@@ -60,7 +61,7 @@ func _init(player_names: Array, seed_value: int = 0, best_opening: bool = false,
 				opening_paths.append(path)
 	var opening: Array = []
 	if opening_paths.size() >= 3:
-		opening = _sample_opening_offer(opening_paths)
+		opening = _best_opening_offer(opening_paths)
 		for ticket in opening:
 			ticket_deck.erase(ticket)
 	_shuffle(ticket_deck)
@@ -210,40 +211,50 @@ func _fix_wilds() -> void:
 
 # ---- Tickets ----
 
-# Each partial shuffle samples three distinct tickets. Sample order breaks exact ties.
-func _sample_opening_offer(paths: Array[Dictionary]) -> Array:
-	var pool := range(ticket_deck.size())
-	var best_score := -INF
-	var best_cost := INF
-	var best_offer: Array = []
-	for _sample in OPENING_OFFER_SAMPLES:
-		for i in 3:
-			var j := rng.randi_range(i, pool.size() - 1)
-			var previous: int = pool[i]
-			pool[i] = pool[j]
-			pool[j] = previous
-		for i in 3:
-			var j := (i + 1) % 3
-			var first: Dictionary = paths[pool[i]]
-			var second: Dictionary = paths[pool[j]]
+# Scores every pair of tickets that share track: the more of their trains they share and the nearer the
+# middle of the board they run, the better. Deals one of the best few, plus a third ticket at random.
+func _best_opening_offer(paths: Array[Dictionary]) -> Array:
+	var area := Rect2(board.cities.values()[0], Vector2.ZERO)
+	for spot: Vector2 in board.cities.values():
+		area = area.expand(spot)
+	var pairs: Array = []
+	for i in paths.size():
+		for j in range(i + 1, paths.size()):
 			var shared := 0
-			for route_index in first.routes:
-				if route_index in second.routes:
+			var stops := {}
+			for stop in paths[i].stops:
+				stops[stop] = true
+			for route_index in paths[i].routes:
+				if route_index in paths[j].routes:
 					shared += board.routes[route_index].length
-			var gap := 0
 			if shared == 0:
-				gap = _find_path(-1, first.stops, second.stops).cost
-				if gap < 0:
-					continue
-			var score := shared - gap
-			var cost: int = first.cost + second.cost - shared + gap
-			if score > best_score or (score == best_score and cost < best_cost):
-				best_score = score
-				best_cost = cost
-				opening_shared_trains = shared
-				# _offer_tickets pops from the end, so deal the recommended pair first.
-				best_offer = [ticket_deck[pool[(i + 2) % 3]], ticket_deck[pool[j]], ticket_deck[pool[i]]]
-	return best_offer
+				continue
+			for stop in paths[j].stops:
+				stops[stop] = true
+			var score: float = float(shared) / (paths[i].cost + paths[j].cost) - OPENING_EDGE_WEIGHT * _edge_distance(stops.keys(), area)
+			pairs.append({"first": i, "second": j, "shared": shared, "score": score})
+	if pairs.is_empty():
+		return []
+	pairs.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
+		if x.score != y.score:
+			return x.score > y.score
+		return x.first < y.first if x.first != y.first else x.second < y.second)
+	var pick: Dictionary = pairs[rng.randi_range(0, mini(OPENING_TOP_PAIRS, pairs.size()) - 1)]
+	opening_shared_trains = pick.shared
+	var rest := range(paths.size())
+	rest.erase(pick.first)
+	rest.erase(pick.second)
+	var third: int = rest[rng.randi_range(0, rest.size() - 1)]
+	# _offer_tickets pops from the end, so deal the recommended pair first.
+	return [ticket_deck[third], ticket_deck[pick.second], ticket_deck[pick.first]]
+
+
+# How far out the stops are on average: 0 in the middle of the board, 1 in a corner.
+func _edge_distance(stops: Array, area: Rect2) -> float:
+	var total := 0.0
+	for stop in stops:
+		total += ((board.cities[stop] - area.get_center()) / (area.size / 2.0)).length() / sqrt(2.0)
+	return total / stops.size()
 
 
 func _offer_tickets(count: int, keep: int) -> void:
