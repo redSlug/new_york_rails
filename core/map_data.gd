@@ -7,9 +7,15 @@ const STATE := "ny_state"
 const BROOKLYN := "brooklyn"
 const SUBWAY := "subway"
 const SUBWAY_MINI := "subway_mini"
+const BRONX := "bronx"
+const QUEENS := "queens"
+const CRITTER := "critter"
 const EXTRA_BOARDS := preload("res://core/extra_boards.gd")
 const SUBWAY_BOARD := preload("res://core/subway_board.gd")
 const SUBWAY_MINI_BOARD := preload("res://core/subway_mini_board.gd")
+const BRONX_BOARD := preload("res://core/bronx_board.gd")
+const QUEENS_BOARD := preload("res://core/queens_board.gd")
+const CRITTER_BOARD := preload("res://core/critter_board.gd")
 
 # A schematic map in the spirit of the subway diagram: neighborhoods sit on a loose grid inside a
 # rectangle. Manhattan runs down the left edge, the Bronx along the top, Queens on the right,
@@ -152,6 +158,27 @@ static var BOARDS := {
 		"bounds": Rect2(0, -55, 1245, 935), "classic": true,
 		"labels": {"EAST RIVER": Vector2(321, 45), "NORTH BROOKLYN": Vector2(1010, 60),
 			"SOUTH SHORE": Vector2(765, 863)},
+	},
+	BRONX: {
+		"title": "The Bronx", "description": "Subway stops from Van Cortlandt to Pelham Bay",
+		"cities": BRONX_BOARD.CITIES, "routes": _listed_routes(BRONX_BOARD.CITIES, BRONX_BOARD.ROUTES, 55.0),
+		"tickets": BRONX_BOARD.TICKETS, "short_names": BRONX_BOARD.SHORT_NAMES, "colors": SUBWAY_COLORS,
+		"starting_trains": {2: 46, 3: 35, 4: 30, 5: 27}, "max_ticket_cost": 14,
+		"bounds": Rect2(0, 0, 1390, 720), "labels": {},
+	},
+	QUEENS: {
+		"title": "Queens", "description": "From Court Square out to the Rockaways",
+		"cities": QUEENS_BOARD.CITIES, "routes": _listed_routes(QUEENS_BOARD.CITIES, QUEENS_BOARD.ROUTES, 55.0),
+		"tickets": QUEENS_BOARD.TICKETS, "short_names": QUEENS_BOARD.SHORT_NAMES, "colors": SUBWAY_COLORS,
+		"starting_trains": {2: 46, 3: 35, 4: 30, 5: 27}, "max_ticket_cost": 14,
+		"bounds": Rect2(0, 0, 1390, 720), "labels": {},
+	},
+	CRITTER: {
+		"title": "Critter Trails", "description": "A made-up land of little creatures",
+		"cities": CRITTER_BOARD.CITIES, "routes": _listed_routes(CRITTER_BOARD.CITIES, CRITTER_BOARD.ROUTES, 55.0),
+		"tickets": CRITTER_BOARD.TICKETS, "short_names": CRITTER_BOARD.SHORT_NAMES,
+		"starting_trains": {2: 46, 3: 35, 4: 30, 5: 27}, "max_ticket_cost": 14,
+		"bounds": Rect2(0, 0, 1390, 720), "labels": {},
 	},
 }
 

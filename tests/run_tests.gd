@@ -189,7 +189,7 @@ func test_subway_track(board: Dictionary) -> void:
 
 
 func test_extra_boards() -> void:
-	for board_id in [MapData.MANHATTAN, MapData.STATE, MapData.BROOKLYN, MapData.SUBWAY, MapData.SUBWAY_MINI]:
+	for board_id in [MapData.MANHATTAN, MapData.STATE, MapData.BROOKLYN, MapData.SUBWAY, MapData.SUBWAY_MINI, MapData.BRONX, MapData.QUEENS, MapData.CRITTER]:
 		var game := GameState.new(["A", "B", "C", "D", "E"], 17, true, board_id)
 		var original_offer := game.pending_tickets.duplicate(true)
 		check(GameState.new(["A", "B"], 17, true, board_id).pending_tickets == original_offer,
