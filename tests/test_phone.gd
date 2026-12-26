@@ -108,6 +108,28 @@ func phone_at(screen: Vector2i) -> void:
 		SavedGame.clear()
 		m._build_setup()
 		await frames(2)
+	# The board and color picked on the new-game screen come back after the game is closed and opened again.
+	m.map_view.g = null  # as at launch: no earlier game's tickets left on the map
+	m.map_view.tickets = []
+	m._build_setup()
+	await frames(2)
+	var board_pick: OptionButton = m.overlay.find_children("*", "OptionButton", true, false)[0]
+	for i in board_pick.item_count:
+		if board_pick.get_item_metadata(i) == MapData.MANHATTAN:
+			board_pick.select(i)
+			board_pick.item_selected.emit(i)
+	HighScore.save_color(2)
+	var reopened: Node = load("res://scenes/main.tscn").instantiate()
+	root.add_child(reopened)
+	await frames(3)
+	check(reopened.setup_board == MapData.MANHATTAN and reopened.setup_color == 2, tag + "reopening keeps the last board and color")
+	reopened.queue_free()
+	await frames(2)
+	m.setup_board = MapData.NYC
+	HighScore.save_board(MapData.NYC)
+	HighScore.save_color(0)
+	m._build_setup()  # redraw the preview map for the board put back
+	await frames(2)
 	# Best pair deals a pair; tapping it again deals another. No separate refresh button.
 	var setup_now: Array = m.overlay.find_children("*", "Button", true, false)
 	check(setup_now.all(func(b: Button) -> bool: return b.text != "↻"), tag + "no refresh button beside the tickets")
@@ -125,7 +147,7 @@ func phone_at(screen: Vector2i) -> void:
 				break
 		check(changed and best[0].button_pressed, tag + "tapping Best pair again deals another pair")
 		m.setup_route_preview = null
-	# A saved game on another board doesn't change the new-game screen's board: it opens on New York City.
+	# A saved game on another board doesn't change the new-game screen's board.
 	var saved_path: String = SavedGame.path
 	SavedGame.path = "user://test_phone_board_save.dat"
 	var subway_game := GameState.new(["You", "Ada"], 3, false, MapData.SUBWAY)
@@ -133,7 +155,7 @@ func phone_at(screen: Vector2i) -> void:
 	m.setup_board = MapData.NYC
 	check(m._resume_game(), tag + "the saved subway game comes back")
 	check(m.g != null and m.g.board_id == MapData.SUBWAY, tag + "the resumed game is on the subway board")
-	check(m.setup_board == MapData.NYC, tag + "the new-game screen still starts on New York City")
+	check(m.setup_board == MapData.NYC, tag + "the new-game screen keeps the board picked there")
 	SavedGame.clear()
 	SavedGame.path = saved_path
 	m.g = null

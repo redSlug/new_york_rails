@@ -200,6 +200,8 @@ func _ready() -> void:
 	on_phone = _detect_phone()
 	setup_bots = clampi(HighScore.saved_bots(), 1, MAX_BOTS)
 	setup_bot_levels = HighScore.saved_bot_levels()
+	setup_board = HighScore.saved_board()
+	setup_color = clampi(HighScore.saved_color(), 0, MapView.PLAYER_COLORS.size() - 1)
 	ThemeDB.fallback_font = load("res://assets/DejaVuSans.ttf")  # the built-in font lacks arrows and stars, and a web build has no system fonts to borrow
 	_build_ui()
 	get_window().size_changed.connect(_apply_layout)
@@ -1241,6 +1243,7 @@ func _build_setup() -> void:
 	left.add_child(_board_picker(setup_board, on_phone, func(board_id: String) -> void:
 		if setup_board != board_id:
 			setup_board = board_id
+			HighScore.save_board(board_id)
 			setup_route_preview = null
 			hooks.refresh_board.call()))
 	left.add_child(board_description)
@@ -1379,6 +1382,7 @@ func _build_setup() -> void:
 			b.add_theme_stylebox_override(state, sb)
 		b.pressed.connect(func() -> void:
 			setup_color = c
+			HighScore.save_color(c)
 			_build_setup())
 		color_row.add_child(b)
 
@@ -1889,7 +1893,7 @@ func _resume_game() -> bool:
 		SavedGame.clear()
 		return false
 	game_id += 1
-	g = saved.game  # the new-game screen keeps its own board: New York City until you pick another
+	g = saved.game  # the new-game screen keeps its own board: the one last picked there
 	HUMAN = 0
 	map_view.my_seat = HUMAN
 	game_online = false

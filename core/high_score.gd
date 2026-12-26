@@ -112,6 +112,29 @@ static func save_bots(count: int) -> void:
 	cfg.save(path)
 
 
+## The board and color last picked on the setup screen, so they're still picked after the game is closed.
+static func saved_board() -> String:
+	var id = _load().get_value("player", "board", MapData.NYC)
+	return id if id is String and MapData.BOARDS.has(id) else MapData.NYC
+
+
+static func save_board(board_id: String) -> void:
+	var cfg := _load()
+	cfg.set_value("player", "board", board_id)
+	cfg.save(path)
+
+
+static func saved_color() -> int:
+	var color = _load().get_value("player", "color", 0)
+	return color if color is int else 0
+
+
+static func save_color(color: int) -> void:
+	var cfg := _load()
+	cfg.set_value("player", "color", color)
+	cfg.save(path)
+
+
 ## The bot level picked on the setup screen (one of Bot.LEVELS); the original bots until one is picked.
 static func saved_bot_level() -> String:
 	var level = _load().get_value("player", "bot_level", Bot.REGULAR)
