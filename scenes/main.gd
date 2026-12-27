@@ -2898,6 +2898,7 @@ func _open_overlay(use_phone_scroll := false, fit_width := false) -> VBoxContain
 		center.offset_bottom = -inset.z
 		if compact and fit_width:  # a short dialog like the menu: only as wide as its buttons, centered both ways
 			var fit_scroll := ScrollContainer.new()
+			fit_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED  # widens to the panel, margins and all
 			fit_scroll.custom_minimum_size = Vector2(minf(360.0, last_dp.x - inset.y - inset.w - 16.0), last_dp.y - inset.x - inset.z - 16.0)
 			center.add_child(fit_scroll)
 			var fit_center := CenterContainer.new()

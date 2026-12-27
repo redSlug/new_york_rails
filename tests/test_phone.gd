@@ -59,6 +59,15 @@ func phone_at(screen: Vector2i) -> void:
 	m._apply_layout()
 	var tag := "%dx%d: " % [screen.x, screen.y]
 	check(m.compact, tag + "a phone-sized window uses the phone layout")
+	# The menu fits: nothing is cut off at the side, so it never has to scroll sideways.
+	m._close_overlay()  # the new-game screen is up at launch
+	m._show_menu()
+	await frames(3)
+	var menu_scroll: ScrollContainer = m.overlay.find_children("*", "ScrollContainer", true, false)[0]
+	var menu_panel: Control = m.overlay.find_children("*", "PanelContainer", true, false)[0]
+	check(menu_scroll.get_global_rect().grow(1.0).encloses(menu_panel.get_global_rect()), tag + "the whole menu is on screen (%s in %s)" % [menu_panel.get_global_rect(), menu_scroll.get_global_rect()])
+	m._close_overlay()
+	await frames(2)
 	# The new-game screen: the original board first and picked, no Classic maps or Use random tickets
 	# buttons, and tapping a bot changes how good that bot is.
 	check(m.setup_board == MapData.NYC, tag + "a new player starts on the original New York City board")
