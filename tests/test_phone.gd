@@ -85,7 +85,7 @@ func phone_at(screen: Vector2i) -> void:
 	await frames(2)
 	var phone_pick: OptionButton = m.overlay.find_children("*", "OptionButton", true, false)[0]
 	var offered: Array = range(phone_pick.item_count).map(func(i: int) -> String: return phone_pick.get_item_metadata(i))
-	check(offered == [MapData.NYC, MapData.SUBWAY_MINI, MapData.MANHATTAN, MapData.BRONX, MapData.QUEENS, MapData.CRITTER, MapData.PLANTS], tag + "a phone is offered only the friendly boards (%s)" % [offered])
+	check(offered == [MapData.NYC, MapData.SUBWAY_MINI, MapData.MANHATTAN, MapData.BRONX, MapData.QUEENS, MapData.CRITTER, MapData.PLANTS, MapData.OCEAN], tag + "a phone is offered only the friendly boards (%s)" % [offered])
 	m.on_phone = false
 	m._build_setup()
 	await frames(2)
