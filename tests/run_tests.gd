@@ -61,6 +61,25 @@ func offer_edge_distance(g: GameState) -> float:
 	return g._edge_distance(stops, area)
 
 
+# A game saved while the bird board still had its first names resumes with the new ones.
+func test_bird_board_renames() -> void:
+	var g := GameState.new(["A", "B"], 3, false, MapData.CRITTER)
+	var data := g.to_dict()
+	data.claimed = {0: 0}
+	data.claimed_routes = [[g.board.routes[0].a, g.board.routes[0].b, 0]]
+	for old_name: String in SaveMigration.RENAMED_CITIES:
+		for slot in 2:
+			if data.claimed_routes[0][slot] == SaveMigration.RENAMED_CITIES[old_name]:
+				data.claimed_routes[0][slot] = old_name
+		for t in data.pending_tickets:
+			for end in ["a", "b"]:
+				if t[end] == SaveMigration.RENAMED_CITIES[old_name]:
+					t[end] = old_name
+	var upgraded := SaveMigration.upgrade(data, 2)
+	check(not upgraded.is_empty() and upgraded.claimed == {0: 0} and upgraded.pending_tickets.all(func(t): return g.board.cities.has(t.a) and g.board.cities.has(t.b)),
+		"a game saved on the old creature names resumes on the bird board")
+
+
 func test_assisted_opening() -> void:
 	var assisted_overlap := 0
 	var random_overlap := 0
@@ -305,6 +324,7 @@ func _init() -> void:
 	check(g0.phase == "play" and g0.current == 0, "setup ends in play")
 	check(g0.players[4].tickets.size() == 3, "all tickets kept")
 	test_assisted_opening()
+	test_bird_board_renames()
 
 	# Claiming and scoring: two routes that share a city
 	var r1: Dictionary = MapData.ROUTES[0]

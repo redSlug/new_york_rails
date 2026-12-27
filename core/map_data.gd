@@ -164,21 +164,21 @@ static var BOARDS := {
 		"cities": BRONX_BOARD.CITIES, "routes": _listed_routes(BRONX_BOARD.CITIES, BRONX_BOARD.ROUTES, 55.0),
 		"tickets": BRONX_BOARD.TICKETS, "short_names": BRONX_BOARD.SHORT_NAMES, "colors": SUBWAY_COLORS,
 		"starting_trains": {2: 46, 3: 35, 4: 30, 5: 27}, "max_ticket_cost": 14,
-		"bounds": Rect2(0, 0, 1390, 720), "labels": {},
+		"bounds": Rect2(-20, -20, 1430, 820), "labels": {},
 	},
 	QUEENS: {
 		"title": "Queens", "description": "From Court Square out to the Rockaways",
 		"cities": QUEENS_BOARD.CITIES, "routes": _listed_routes(QUEENS_BOARD.CITIES, QUEENS_BOARD.ROUTES, 55.0),
 		"tickets": QUEENS_BOARD.TICKETS, "short_names": QUEENS_BOARD.SHORT_NAMES, "colors": SUBWAY_COLORS,
 		"starting_trains": {2: 46, 3: 35, 4: 30, 5: 27}, "max_ticket_cost": 14,
-		"bounds": Rect2(0, 0, 1390, 720), "labels": {},
+		"bounds": Rect2(-20, -20, 1430, 820), "labels": {},
 	},
 	CRITTER: {
-		"title": "Critter Trails", "description": "A made-up land of little creatures",
+		"title": "Bird Sanctuary", "description": "Fly the rails from Robin to Toucan",
 		"cities": CRITTER_BOARD.CITIES, "routes": _listed_routes(CRITTER_BOARD.CITIES, CRITTER_BOARD.ROUTES, 55.0),
 		"tickets": CRITTER_BOARD.TICKETS, "short_names": CRITTER_BOARD.SHORT_NAMES,
 		"starting_trains": {2: 46, 3: 35, 4: 30, 5: 27}, "max_ticket_cost": 14,
-		"bounds": Rect2(0, 0, 1390, 720), "labels": {},
+		"bounds": Rect2(-20, -20, 1430, 820), "labels": {},
 	},
 }
 
