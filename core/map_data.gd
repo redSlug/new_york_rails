@@ -10,12 +10,14 @@ const SUBWAY_MINI := "subway_mini"
 const BRONX := "bronx"
 const QUEENS := "queens"
 const CRITTER := "critter"
+const PLANTS := "plants"
 const EXTRA_BOARDS := preload("res://core/extra_boards.gd")
 const SUBWAY_BOARD := preload("res://core/subway_board.gd")
 const SUBWAY_MINI_BOARD := preload("res://core/subway_mini_board.gd")
 const BRONX_BOARD := preload("res://core/bronx_board.gd")
 const QUEENS_BOARD := preload("res://core/queens_board.gd")
 const CRITTER_BOARD := preload("res://core/critter_board.gd")
+const PLANT_BOARD := preload("res://core/plant_board.gd")
 
 # A schematic map in the spirit of the subway diagram: neighborhoods sit on a loose grid inside a
 # rectangle. Manhattan runs down the left edge, the Bronx along the top, Queens on the right,
@@ -177,6 +179,13 @@ static var BOARDS := {
 		"title": "Bird Sanctuary", "description": "Fly the rails from Robin to Toucan",
 		"cities": CRITTER_BOARD.CITIES, "routes": _listed_routes(CRITTER_BOARD.CITIES, CRITTER_BOARD.ROUTES, 55.0),
 		"tickets": CRITTER_BOARD.TICKETS, "short_names": CRITTER_BOARD.SHORT_NAMES,
+		"starting_trains": {2: 46, 3: 35, 4: 30, 5: 27}, "max_ticket_cost": 14,
+		"bounds": Rect2(-20, -20, 1430, 820), "labels": {},
+	},
+	PLANTS: {
+		"title": "Plant Garden", "description": "Three giant flowers, one tangled garden",
+		"cities": PLANT_BOARD.CITIES, "routes": _listed_routes(PLANT_BOARD.CITIES, PLANT_BOARD.ROUTES, 55.0),
+		"tickets": PLANT_BOARD.TICKETS, "short_names": PLANT_BOARD.SHORT_NAMES,
 		"starting_trains": {2: 46, 3: 35, 4: 30, 5: 27}, "max_ticket_cost": 14,
 		"bounds": Rect2(-20, -20, 1430, 820), "labels": {},
 	},
