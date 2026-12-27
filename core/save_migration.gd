@@ -8,7 +8,39 @@ extends RefCounted
 ## A game that can't be matched up safely (a claimed route or a ticket's neighborhood is gone) isn't resumed.
 
 ## Neighborhoods that were renamed: old name -> new name.
-const RENAMED_CITIES := {"Brooklyn Heights": "BK Heights"}
+const RENAMED_CITIES := {
+	"Brooklyn Heights": "BK Heights",
+	# Critter Trails became Bird Sanctuary (Dec 26, 2026).
+	"Sprout Village": "Robin",
+	"Puddle Port": "Pelican",
+	"Driftwood Dock": "Heron",
+	"Shellshore": "Puffin",
+	"Mossy Hollow": "Wren",
+	"Berry Patch": "Cardinal",
+	"Fern Gully": "Kiwi",
+	"Pebble Pass": "Falcon",
+	"Glowshroom Grove": "Owl",
+	"Mudpaw Marsh": "Flamingo",
+	"Tidepool Cove": "Sandpiper",
+	"Windmill Hill": "Swallow",
+	"Critter Center": "Blue Jay",
+	"Honeycomb Woods": "Hummingbird",
+	"Frostfang Peak": "Ptarmigan",
+	"Thunder Meadow": "Eagle",
+	"Whisker Ruins": "Magpie",
+	"Coral Reef": "Albatross",
+	"Snowdrift Den": "Penguin",
+	"Crystal Cave": "Kingfisher",
+	"Sandclaw Dunes": "Roadrunner",
+	"Aurora Lookout": "Swan",
+	"Ember Crater": "Oriole",
+	"Cinder Town": "Raven",
+	"Lava Springs": "Toucan",
+	"Moonlit Shrine": "Nightingale",
+	"Skyfeather Nest": "Condor",
+	"Bubble Bay": "Mallard",
+	"Dozy Meadow": "Dove",
+}
 
 # Brooklyn before PLG was added and Brooklyn Heights became BK Heights (Dec 14, 2026). Keep it exactly as it was:
 # the route numbering of old saves depends on this order.
